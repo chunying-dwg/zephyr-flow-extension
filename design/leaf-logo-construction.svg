@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1166.0 -932.6 2300.0 1800.0" width="1380" height="1080" role="img" aria-label="Falling leaf, circle construction">
+  <rect x="-1166.0" y="-932.6" width="2300.0" height="1800.0" fill="#f5f5f7"/>
+  <g transform="rotate(118 0.00 0.00)">
+  <g fill="#4c9aff">
+    <path d="M -320.00 0.00 A 280.00 280.00 0 0 1 -97.80 -155.70 A 500.00 500.00 0 0 1 320.00 0.00 A 450.00 450.00 0 0 1 205.14 46.60 A 800.00 800.00 0 0 1 -320.00 0.00 Z M -266.36 -24.46 A 960.89 960.89 0 0 1 160.00 -24.98 A 960.89 960.89 0 0 0 -262.00 -6.99 A 9.00 9.00 0 1 1 -266.36 -24.46 Z" fill-rule="evenodd"/>
+    <path d="M -385.51 13.57 A 969.89 969.89 0 0 1 -297.56 -16.12 A 9.00 9.00 0 0 1 -292.63 1.19 A 951.89 951.89 0 0 0 -378.95 30.33 A 9.00 9.00 0 0 1 -385.51 13.57 Z"/>
+    <path d="M -264.03 92.65 A 746.23 746.23 0 0 0 311.10 78.62 A 1037.61 1037.61 0 0 1 -264.03 92.65 Z"/>
+    <path d="M -162.95 172.62 A 640.51 640.51 0 0 0 174.88 173.88 A 1649.02 1649.02 0 0 1 -162.95 172.62 Z"/>
+  </g>
+    <circle cx="12.08" cy="-1467.08" r="1649.02" fill="none" stroke="#9b8f8a" stroke-width="4.42"/>
+  <circle cx="-0.77" cy="-911.01" r="1037.61" fill="none" stroke="#9b8f8a" stroke-width="4.42"/>
+  <circle cx="-52.04" cy="912.23" r="960.89" fill="none" stroke="#9b8f8a" stroke-width="4.42"/>
+  <circle cx="-11.09" cy="920.56" r="960.89" fill="none" stroke="#9b8f8a" stroke-width="4.42"/>
+  <circle cx="9.34" cy="-729.07" r="800.00" fill="none" stroke="#9b8f8a" stroke-width="4.42"/>
+  <circle cx="6.75" cy="-602.72" r="746.23" fill="none" stroke="#9b8f8a" stroke-width="4.42"/>
+  <circle cx="8.27" cy="-444.58" r="640.51" fill="none" stroke="#5a9c7c" stroke-width="4.42"/>
+  <circle cx="-45.19" cy="341.52" r="500.00" fill="none" stroke="#5a9c7c" stroke-width="4.42"/>
+  <circle cx="95.00" cy="-389.71" r="450.00" fill="none" stroke="#5a9c7c" stroke-width="4.42"/>
+  <circle cx="-68.34" cy="122.74" r="280.00" fill="none" stroke="#5a9c7c" stroke-width="4.42"/>
+  <circle cx="-264.03" cy="92.65" r="34.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="311.10" cy="78.62" r="34.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="-162.95" cy="172.62" r="34.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="174.88" cy="173.88" r="34.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="-320.00" cy="0.00" r="44.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="320.00" cy="0.00" r="44.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="-97.80" cy="-155.70" r="44.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="205.14" cy="46.60" r="44.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="-382.23" cy="21.95" r="44.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  <circle cx="160.00" cy="-24.98" r="44.00" fill="none" stroke="#4a5a9c" stroke-width="4.42"/>
+  </g>
+</svg>
