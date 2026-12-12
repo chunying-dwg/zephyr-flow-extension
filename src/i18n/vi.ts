@@ -18,7 +18,7 @@ export const vi = {
   "common.deleteFailed": "Xóa thất bại: {error}",
   "common.downloaded": "Đã tải xuống “{file}”.",
   "common.downloadFailed": "Không tải xuống được: {error}",
-  "app.title": "Trình soạn dự án",
+  "app.title": "Zephyr Flow",
 
   // ── Loại node và cổng
   "node.media.label": "Ảnh/Video",

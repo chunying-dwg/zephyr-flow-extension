@@ -18,7 +18,7 @@ export const en: Messages = {
   "common.deleteFailed": "Delete failed: {error}",
   "common.downloaded": "Downloaded “{file}”.",
   "common.downloadFailed": "Couldn't download: {error}",
-  "app.title": "Project editor",
+  "app.title": "Zephyr Flow",
 
   // ── Node kinds and ports
   "node.media.label": "Image/Video",

@@ -1,4 +1,4 @@
-# Trình soạn dự án (Workflow Editor)
+# Zephyr Flow — trình soạn dự án (Workflow Editor)
 
 Chrome extension (Manifest V3) mở một cửa sổ **trình soạn dự án dạng node** (workflow) để dựng chuỗi sinh
 ảnh / video bằng kéo thả. Giao diện dùng [React Flow](https://reactflow.dev) (`@xyflow/react` 13) +
@@ -23,7 +23,7 @@ bun run build        # ra thư mục dist/
 
 1. Mở `chrome://extensions`, bật **Developer mode**
 2. **Load unpacked** → chọn thư mục **`dist/`** (không phải thư mục gốc)
-3. Bấm icon extension → mở cửa sổ **Trình soạn dự án** (bấm lại thì đưa cửa sổ đó lên trước)
+3. Bấm icon extension → mở cửa sổ **Zephyr Flow** (bấm lại thì đưa cửa sổ đó lên trước)
 
 Khi sửa code: `bun run watch` để build lại tự động, rồi bấm nút reload ở thẻ extension và đóng/mở lại
 cửa sổ editor.
@@ -252,7 +252,7 @@ Giao diện có **tiếng Việt** (mặc định) và **tiếng Anh**; đổi b
   chưa ai sửa của dự án **chưa lưu** (`Dự án mới` ↔ `New project`) đổi theo ngôn ngữ và không đánh dấu "chưa lưu".
   Nhật ký đã ghi giữ ngôn ngữ lúc ghi (nhật ký chỉ nằm trong bộ nhớ).
 - Ngày giờ ở chân node Ảnh/Video luôn dạng `yyyy-mm-dd HH:mm` (`2026-12-11 14:05`) cho cả hai ngôn ngữ — không đổi theo ngôn ngữ nên không bao giờ nhầm ngày với tháng; tooltip thêm giây. (Danh sách **Mở dự án** vẫn theo định dạng ngày giờ của ngôn ngữ đang chọn.)
-- Tên, mô tả và tiêu đề nút của extension dịch qua `public/_locales/{en,vi}/messages.json` (Chrome chọn theo ngôn ngữ trình duyệt;
+- Tên (**Zephyr Flow**, giống nhau ở mọi ngôn ngữ), mô tả và tiêu đề nút của extension dịch qua `public/_locales/{en,vi}/messages.json` (Chrome chọn theo ngôn ngữ trình duyệt;
   `default_locale` là `en`). Phần này **độc lập** với nút đổi ngôn ngữ trong editor.
 
 ## Lưu trữ

@@ -1,5 +1,5 @@
 {
-  "appName": { "message": "Project editor" },
+  "appName": { "message": "Zephyr Flow" },
   "appDescription": { "message": "A drag-and-drop node editor for generating images and videos." },
-  "actionTitle": { "message": "Open the project editor" }
+  "actionTitle": { "message": "Open Zephyr Flow" }
 }

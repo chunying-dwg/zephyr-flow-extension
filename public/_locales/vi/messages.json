@@ -1,5 +1,5 @@
 {
-  "appName": { "message": "Trình soạn dự án" },
+  "appName": { "message": "Zephyr Flow" },
   "appDescription": { "message": "Trình soạn dự án dạng node (kéo thả) để sinh ảnh/video." },
-  "actionTitle": { "message": "Mở trình soạn dự án" }
+  "actionTitle": { "message": "Mở Zephyr Flow" }
 }
