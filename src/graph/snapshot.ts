@@ -15,6 +15,7 @@ import {
   type Ratio,
 } from "../types"
 import { parseDuration, resolveProjectGen } from "../lib/gen-models"
+import { parseRefVideoUrl } from "../lib/ref-videos"
 import { NODE_DEFS, NODE_MAX_HEIGHT, NODE_MIN_HEIGHT } from "./defs"
 import { canConnect, edgeKind } from "./rules"
 
@@ -115,6 +116,18 @@ function readLegacy(raw: unknown, rawNodes: readonly unknown[]): Legacy {
   }
 }
 
+/** `{ url }` nếu `data` có URL video tham chiếu hợp lệ, không thì `{}` (để gộp vào data của node, tuân `exactOptionalPropertyTypes`). */
+function readVideoUrl(data: Record<string, unknown>): { url: string } | Record<string, never> {
+  if (asMediaKind(data.kind) !== "video" || typeof data.url !== "string") return {}
+  const parsed = parseRefVideoUrl(data.url)
+  return parsed.ok ? { url: parsed.url } : {}
+}
+
+/** `{ disabled: true }` nếu node đang tắt; mọi giá trị khác (thiếu, `false`, lạ) = đang bật, không ghi gì. */
+function readDisabled(data: Record<string, unknown>): { disabled: true } | Record<string, never> {
+  return data.disabled === true ? { disabled: true } : {}
+}
+
 function readNode(raw: unknown, legacy: Legacy): AppNode | null {
   if (!isRecord(raw) || typeof raw.id !== "string" || !isNodeKind(raw.type)) return null
   const pos = isRecord(raw.position) ? raw.position : {}
@@ -136,6 +149,9 @@ function readNode(raw: unknown, legacy: Legacy): AppNode | null {
           ...(typeof data.addedAt === "number" && Number.isFinite(data.addedAt)
             ? { addedAt: data.addedAt }
             : {}),
+          // URL video tham chiếu: chỉ giữ khi hợp lệ (http / https, không user:pass@) và node là video; dữ liệu lạ thì bỏ.
+          ...readVideoUrl(data),
+          ...readDisabled(data),
         },
       }
     case "prompt":
@@ -144,7 +160,7 @@ function readNode(raw: unknown, legacy: Legacy): AppNode | null {
         type: "prompt",
         position,
         ...size,
-        data: { text: typeof data.text === "string" ? data.text : "" },
+        data: { text: typeof data.text === "string" ? data.text : "", ...readDisabled(data) },
       }
     case "agent":
       return {
@@ -158,6 +174,7 @@ function readNode(raw: unknown, legacy: Legacy): AppNode | null {
             ? data.ratio
             : (legacy.ratioOf.get(raw.id) ?? legacy.ratio ?? DEFAULT_AGENT_DATA.ratio),
           duration: parseDuration(data.duration) ?? legacy.duration ?? DEFAULT_AGENT_DATA.duration,
+          ...readDisabled(data),
         },
       }
     case "generate":
@@ -169,6 +186,7 @@ function readNode(raw: unknown, legacy: Legacy): AppNode | null {
         data: {
           mode: asMediaKind(data.mode) ?? "image",
           ...readResult(data.result),
+          ...readDisabled(data),
         },
       }
   }

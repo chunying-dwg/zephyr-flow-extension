@@ -10,6 +10,7 @@ type Props = {
   onOpen: () => void
   onSave: () => void
   onSaveAs: () => void
+  onHistory: () => void
 }
 
 type Action = {
@@ -24,7 +25,7 @@ type Action = {
   onClick: () => void
 }
 
-export function FileToolbar({ onNew, onOpen, onSave, onSaveAs }: Props) {
+export function FileToolbar({ onNew, onOpen, onSave, onSaveAs, onHistory }: Props) {
   const t = useT()
   const theme = useTheme((s) => s.theme)
   const toggleTheme = useTheme((s) => s.toggleTheme)
@@ -55,6 +56,13 @@ export function FileToolbar({ onNew, onOpen, onSave, onSaveAs }: Props) {
       label: t("file.saveAs"),
       title: t("file.saveAsTitle"),
       onClick: onSaveAs,
+    },
+    {
+      key: "history",
+      icon: "history",
+      label: t("file.history"),
+      title: t("file.historyTitle"),
+      onClick: onHistory,
     },
     {
       key: "language",

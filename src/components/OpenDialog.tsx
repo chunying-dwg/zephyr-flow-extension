@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
+import { newId } from "../graph/defs"
 import { LOCALES, useLang, useT } from "../i18n"
 import { buildExport, downloadJson, exportFileName } from "../lib/export"
 import { progressOf } from "../lib/runs"
-import { deleteWorkflow, listWorkflows, type SavedWorkflow } from "../lib/storage"
+import { deleteWorkflow, listWorkflows, saveWorkflow, type SavedWorkflow } from "../lib/storage"
+import { duplicateWorkflow } from "../lib/workflow-copy"
 import { Icon } from "../ui/icons"
 import { toast } from "../ui/toast"
 import { RunChip } from "./RunChip"
@@ -54,6 +56,18 @@ export function OpenDialog({ open, onClose, onOpenWorkflow, onNew }: Props) {
     }
   }
 
+  // Nhân bản: bản sao có id mới và tên không trùng, mang theo cả ảnh / video và kết quả đã tạo; không đụng tới bản gốc.
+  async function handleCopy(workflow: SavedWorkflow) {
+    try {
+      const copy = duplicateWorkflow(workflow, await listWorkflows(), t("open.copySuffix"), newId("w"), Date.now())
+      await saveWorkflow(copy)
+      setWorkflows(await listWorkflows())
+      toast(t("open.copied", { name: copy.name }), "info")
+    } catch (error) {
+      toast(t("open.copyFail", { error: errorMessage(error) }), "error")
+    }
+  }
+
   function handleDownload(workflow: SavedWorkflow) {
     const fileName = exportFileName(workflow.name)
     try {
@@ -65,7 +79,7 @@ export function OpenDialog({ open, onClose, onOpenWorkflow, onNew }: Props) {
   }
 
   return (
-    <dialog ref={dialogRef} className="dialog" onClose={onClose}>
+    <dialog ref={dialogRef} className="dialog dialog--open" onClose={onClose}>
       <div className="dialog-inner">
         <header className="dialog-head">
           <h2>
@@ -83,7 +97,7 @@ export function OpenDialog({ open, onClose, onOpenWorkflow, onNew }: Props) {
           ) : (
             workflows.map((workflow) => {
               // Mọi dự án đều có tiến trình: chưa có node nào chạy được (Agent, Tạo ảnh/video) thì là "Chưa chạy" và không có số đếm.
-              const progress = progressOf(workflow.snapshot.nodes, workflow.runs)
+              const progress = progressOf(workflow.snapshot.nodes, workflow.runs, workflow.snapshot.edges)
               return (
               <li key={workflow.id} className="workflow-item">
                 <div className="workflow-info">
@@ -101,6 +115,15 @@ export function OpenDialog({ open, onClose, onOpenWorkflow, onNew }: Props) {
                 >
                   <Icon name="open" />
                   {t("common.open")}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  title={t("open.copyTitle")}
+                  onClick={() => void handleCopy(workflow)}
+                >
+                  <Icon name="copy" />
+                  {t("open.copy")}
                 </button>
                 <button type="button" className="btn" onClick={() => handleDownload(workflow)}>
                   <Icon name="download" />

@@ -43,6 +43,24 @@ describe("progressOf / persistedRuns", () => {
     expect(progressOf([prompt("p")], {})).toEqual({ status: "idle", done: 0, total: 0 })
   })
 
+  test("node đang tắt không tính vào tiến trình", () => {
+    const off = (n: AppNode): AppNode => ({ ...n, data: { ...n.data, disabled: true } }) as AppNode
+    expect(progressOf([off(agent("a")), generate("g")], { g: "done" })).toEqual({ status: "done", done: 1, total: 1 })
+    expect(progressOf([off(agent("a")), off(generate("g"))], {})).toEqual({ status: "idle", done: 0, total: 0 })
+  })
+
+  test("node Tạo ảnh/video mà mọi Agent nối vào đều tắt cũng không tính (không Agent nào ra kết quả cho nó); còn một Agent bật thì vẫn tính", () => {
+    const off = (n: AppNode): AppNode => ({ ...n, data: { ...n.data, disabled: true } }) as AppNode
+    const edge = (source: string, target: string) => ({ id: `${source}-${target}`, source, target, sourceHandle: "out", targetHandle: "text" })
+    const allOff = [off(agent("a1")), agent("a2"), generate("g1"), generate("g2")]
+    // g1 chỉ nối a1 (tắt) → bỏ; g2 nối a2 (bật) → tính; a2 tính.
+    expect(progressOf(allOff, { a2: "done", g2: "done" }, [edge("a1", "g1"), edge("a2", "g2")])).toEqual({ status: "done", done: 2, total: 2 })
+    // g1 nối cả a1 (tắt) lẫn a2 (bật) → còn tính.
+    expect(progressOf(allOff, {}, [edge("a1", "g1"), edge("a2", "g1"), edge("a2", "g2")]).total).toBe(3)
+    // Không truyền dây thì chỉ loại node tắt.
+    expect(progressOf(allOff, {}).total).toBe(3)
+  })
+
   test("chỉ lưu done / error của node còn tồn tại; running và node đã xóa bị bỏ", () => {
     expect(
       persistedRuns(nodes, { a: "running", g: "error", p: "done", gone: "done" })

@@ -12,9 +12,11 @@ import {
 } from "@xyflow/react"
 import type { ReactNode } from "react"
 import { NODE_DEFS, NODE_MAX_HEIGHT, NODE_MIN_HEIGHT, nodeWidth, type PortDef } from "../graph/defs"
+import { isNodeDisabled } from "../graph/disabled"
 import { canConnect } from "../graph/rules"
+import { NodePower } from "../components/NodePower"
 import { RunChip } from "../components/RunChip"
-import { useCurrentLang } from "../i18n"
+import { useCurrentLang, useT } from "../i18n"
 import { isRunnable, useRunStatus } from "../lib/runs"
 import { useWorkflow } from "../store"
 import type { NodeKind, PortType } from "../types"
@@ -34,27 +36,33 @@ export function NodeShell({ kind, id, children }: ShellProps) {
   // Số thứ tự trong các node cùng loại của dự án (theo thứ tự node, từ 1). Suy ra từ danh sách nên không lưu gì thêm:
   // xóa / hoàn tác / nhân bản tự đánh số lại.
   const index = useWorkflow((s) => s.nodes.filter((n) => n.type === kind).findIndex((n) => n.id === id) + 1)
+  const disabled = useWorkflow((s) => isNodeDisabled(s.nodes.find((n) => n.id === id)))
+  const t = useT()
   const compact = def.compact === true
   const showChip = isRunnable({ type: kind }) && status !== "idle"
 
   return (
     <div
-      className={`node node--${kind}${compact ? " node--compact" : ""}${sized ? " node--sized" : ""}`}
+      className={`node node--${kind}${compact ? " node--compact" : ""}${sized ? " node--sized" : ""}${disabled ? " node--off" : ""}`}
       style={{ width: nodeWidth(kind) }}
     >
-      {/* Chỉ hiện chip khi đã chạy (không dán "Chưa chạy" lên mọi node); chỉ node chạy được mới có tiến trình.
+      {/* Chỉ hiện chip khi đã chạy (không dán "Chưa chạy" lên mọi node); chỉ node chạy được mới có tiến trình. Node tắt hiện chip "Đã tắt" thế chỗ chip tiến trình.
           Node gọn không có tên / biểu tượng ở đầu (biểu tượng nằm ngay thân node): đầu chỉ còn số thứ tự và chip. */}
       {compact ? (
         <div className="node-head node-head--chip">
           <span className="node-index">{index}</span>
-          {showChip ? <RunChip status={status} /> : null}
+          <span className="node-head-gap" />
+          {disabled ? <span className="off-chip">{t("node.off.chip")}</span> : showChip ? <RunChip status={status} /> : null}
+          <NodePower id={id} />
         </div>
       ) : (
         <div className="node-head">
           <Icon name={def.icon} />
           <span className="node-title">{def.label}</span>
           <span className="node-index">{index}</span>
-          {showChip ? <RunChip status={status} /> : null}
+          <span className="node-head-gap" />
+          {disabled ? <span className="off-chip">{t("node.off.chip")}</span> : showChip ? <RunChip status={status} /> : null}
+          <NodePower id={id} />
         </div>
       )}
       <div className="node-body">{children}</div>

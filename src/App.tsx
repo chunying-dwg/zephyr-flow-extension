@@ -2,6 +2,7 @@ import { ReactFlowProvider, useReactFlow, type Viewport } from "@xyflow/react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { AgentPanel } from "./components/AgentPanel"
 import { Canvas } from "./Canvas"
+import { HistoryDialog } from "./components/HistoryDialog"
 import { OpenDialog } from "./components/OpenDialog"
 import { SettingsDialog } from "./components/SettingsDialog"
 import { Toast } from "./components/Toast"
@@ -9,19 +10,22 @@ import { FileToolbar } from "./components/FileToolbar"
 import { Toolbar, type Tool } from "./components/Toolbar"
 import { NameIsland } from "./components/NameIsland"
 import { NewWorkflowDialog, type NewWorkflowInput } from "./components/NewWorkflowDialog"
+import { readClipMarker } from "./graph/clipboard"
 import { newId, nodeWidth } from "./graph/defs"
 import { ESTIMATED_HEIGHT, findFreeSpot } from "./graph/layout"
 import { useT } from "./i18n"
 import { startProjectAutosave } from "./lib/autosave"
 import { flushDraft, markAssetsSaved, startDraftAutosave } from "./lib/draft"
 import { isContextLost, reportContextLost } from "./lib/extension-context"
+import { copyNodes, pasteNodes as pasteFlowNodes, watchClipMeta } from "./lib/flow-clipboard"
 import { saveProject } from "./lib/save-project"
 import { log } from "./lib/logs"
+import { pasteText } from "./lib/paste-media"
 import { PROGRESS_LABELS, progressOf, useRuns, type RunStatus } from "./lib/runs"
 import { runNode, runProject } from "./lib/run-engine"
 import { loadDraft, removeLegacyKeys, type SavedWorkflow } from "./lib/storage"
 import { defaultName, useWorkflow, type LoadPayload } from "./store"
-import type { AppNode, NodeKind } from "./types"
+import type { AppNode, MediaKind, NodeKind } from "./types"
 import { toast } from "./ui/toast"
 
 /** Lề (px màn hình) chừa cho hai thanh công cụ trái/phải, đảo tên ở đáy và các nút điều khiển. */
@@ -47,6 +51,7 @@ function Editor() {
   const [boot, setBoot] = useState<BootState>({ status: "loading" })
   const [tool, setTool] = useState<Tool>("select")
   const [openDialog, setOpenDialog] = useState(false)
+  const [historyDialog, setHistoryDialog] = useState(false)
   const [newDialog, setNewDialog] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Agent đang mở thẻ chi tiết (null = đóng).
@@ -99,35 +104,54 @@ function Editor() {
     setTimeout(() => void fitView({ padding: 0.2, maxZoom: 1 }), 0)
   }, [fitView])
 
+  // Vùng đang nhìn thấy (toạ độ canvas) để đặt node mới: tính theo khung vùng làm việc (không phải cả cửa sổ), vì vùng này có thể không trùng với cửa sổ.
+  const viewArea = useCallback(() => {
+    const stage = stageRef.current?.getBoundingClientRect()
+    const stageLeft = stage?.left ?? 0
+    const stageTop = stage?.top ?? 0
+    const stageRight = stage?.right ?? window.innerWidth
+    const stageBottom = stage?.bottom ?? window.innerHeight
+    const topLeft = screenToFlowPosition({ x: stageLeft + VIEW_INSET.left, y: stageTop + VIEW_INSET.top })
+    const bottomRight = screenToFlowPosition({
+      x: stageRight - VIEW_INSET.right,
+      y: stageBottom - VIEW_INSET.bottom,
+    })
+    const taken = useWorkflow.getState().nodes.map((node) => ({
+      x: node.position.x,
+      y: node.position.y,
+      width: node.measured?.width ?? nodeWidth(node.type),
+      height: node.measured?.height ?? node.height ?? ESTIMATED_HEIGHT[node.type],
+    }))
+    return { area: { x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x }, taken }
+  }, [screenToFlowPosition])
+
   // Đặt node mới vào chỗ trống đầu tiên trong vùng đang nhìn thấy (lưới, từ trái sang phải).
   const addNodeInView = useCallback(
     (kind: NodeKind) => {
-      // Tính theo khung vùng làm việc (không phải cả cửa sổ), vì vùng này có thể không trùng với cửa sổ.
-      const stage = stageRef.current?.getBoundingClientRect()
-      const stageLeft = stage?.left ?? 0
-      const stageTop = stage?.top ?? 0
-      const stageRight = stage?.right ?? window.innerWidth
-      const stageBottom = stage?.bottom ?? window.innerHeight
-      const topLeft = screenToFlowPosition({ x: stageLeft + VIEW_INSET.left, y: stageTop + VIEW_INSET.top })
-      const bottomRight = screenToFlowPosition({
-        x: stageRight - VIEW_INSET.right,
-        y: stageBottom - VIEW_INSET.bottom,
-      })
-      const { nodes, addNode } = useWorkflow.getState()
-      const taken = nodes.map((node) => ({
-        x: node.position.x,
-        y: node.position.y,
-        width: node.measured?.width ?? nodeWidth(node.type),
-        height: node.measured?.height ?? node.height ?? ESTIMATED_HEIGHT[node.type],
-      }))
-      const spot = findFreeSpot(
-        { x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x },
-        { width: nodeWidth(kind), height: ESTIMATED_HEIGHT[kind] },
-        taken
-      )
-      addNode(kind, spot)
+      const { area, taken } = viewArea()
+      const spot = findFreeSpot(area, { width: nodeWidth(kind), height: ESTIMATED_HEIGHT[kind] }, taken)
+      return useWorkflow.getState().addNode(kind, spot)
     },
-    [screenToFlowPosition]
+    [viewArea]
+  )
+
+  // Dán nhóm node đã sao chép vào chỗ trống đủ rộng cho cả nhóm trong vùng đang nhìn thấy (hết chỗ thì góc trên-trái vùng nhìn).
+  const pasteWorkflowInView = useCallback(
+    () =>
+      void pasteFlowNodes((size) => {
+        const { area, taken } = viewArea()
+        return findFreeSpot(area, size, taken)
+      }),
+    [viewArea]
+  )
+
+  // Kết quả trong Lịch sử → node Ảnh/Video mới (cùng chỗ trống đầu tiên trong vùng đang nhìn thấy như khi thêm node từ thanh công cụ).
+  const addHistoryMedia = useCallback(
+    (media: { dataUrl: string; kind: MediaKind; name: string }) => {
+      const node = addNodeInView("media")
+      useWorkflow.getState().attachMedia(node.id, media)
+    },
+    [addNodeInView]
   )
 
   const confirmDiscard = useCallback((): boolean => {
@@ -234,16 +258,23 @@ function Editor() {
 
   const run = useCallback(async () => {
     const { nodes } = useWorkflow.getState()
-    const agentNodes = nodes.filter((n) => n.type === "agent").length
+    const allAgents = nodes.filter((n) => n.type === "agent").length
+    // Agent đang tắt không chạy: chỉ đếm Agent đang bật.
+    const agentNodes = nodes.filter((n) => n.type === "agent" && n.data.disabled !== true).length
     const generateNodes = nodes.filter((n) => n.type === "generate").length
     // Chỉ Agent tự chạy (node Tạo ảnh/video chỉ nhận kết quả): không có Agent thì không có gì để chạy, nói rõ thay vì báo "Chưa chạy 0/n".
     if (agentNodes === 0) {
-      toast(t("app.runNone"))
+      toast(t(allAgents === 0 ? "app.runNone" : "app.runAllOff"))
       return
     }
     log.info(t("app.runLog"), { agentNodes, generateNodes })
     const results = await runProject()
-    const progress = progressOf(useWorkflow.getState().nodes, useRuns.getState().statuses)
+    const progress = progressOf(useWorkflow.getState().nodes, useRuns.getState().statuses, useWorkflow.getState().edges)
+    // Người dùng đã bấm Dừng: nói đã dừng (không phải "Có lỗi" hay "Chưa chạy"), không kèm lý do lỗi.
+    if (results.some((result) => result.outcome === "cancelled")) {
+      toast(t("app.runStopped", { done: progress.done, total: progress.total }))
+      return
+    }
     const summary = t("app.runSummary", {
       status: PROGRESS_LABELS[progress.status],
       done: progress.done,
@@ -280,6 +311,27 @@ function Editor() {
     return () => cancelAnimationFrame(frame)
   }, [agentId, getViewport, setViewport])
 
+  // Ctrl/⌘ + V với một URL ảnh / video: điền vào node Ảnh/Video đang chọn (nếu còn trống), không thì tạo node mới.
+  // Đang gõ trong ô nhập hoặc đang mở hộp thoại thì để việc dán cho ô đó.
+  useEffect(() => {
+    function onPaste(e: ClipboardEvent) {
+      if (isTyping(e.target) || document.querySelector("dialog[open]") !== null) return
+      const text = e.clipboardData?.getData("text/plain") ?? ""
+      // Dòng đánh dấu do "Sao chép workflow" ghi vào clipboard: dán nhóm node đã chép (dữ liệu thật nằm trong storage của extension).
+      if (readClipMarker(text) !== null) {
+        e.preventDefault()
+        pasteWorkflowInView()
+        return
+      }
+      if (pasteText(text, () => addNodeInView("media").id)) e.preventDefault()
+    }
+    document.addEventListener("paste", onPaste)
+    return () => document.removeEventListener("paste", onPaste)
+  }, [addNodeInView, pasteWorkflowInView])
+
+  // Biết có bản chép nào không (menu chuột phải ở vùng trống chỉ hiện "Dán" khi có), kể cả bản vừa chép ở thẻ khác.
+  useEffect(() => watchClipMeta(), [])
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (isTyping(e.target)) return
@@ -297,6 +349,14 @@ function Editor() {
       } else if (mod && key === "a") {
         e.preventDefault()
         state.selectAll()
+      } else if (mod && !e.shiftKey && !e.altKey && key === "c") {
+        // Đang chọn node thì Ctrl/⌘+C chép nhóm node. Đang bôi đen chữ ở đâu đó hoặc đang mở hộp thoại thì để trình duyệt chép chữ như thường.
+        const ids = state.nodes.filter((n) => n.selected).map((n) => n.id)
+        const hasText = (window.getSelection()?.toString() ?? "") !== ""
+        if (ids.length > 0 && !hasText && document.querySelector("dialog[open]") === null) {
+          e.preventDefault()
+          void copyNodes(ids)
+        }
       } else if (mod && key === "s") {
         e.preventDefault()
         if (e.shiftKey) saveAs()
@@ -334,6 +394,7 @@ function Editor() {
           onOpen={() => setOpenDialog(true)}
           onSave={save}
           onSaveAs={saveAs}
+          onHistory={() => setHistoryDialog(true)}
         />
         <NameIsland />
         {agentId !== null ? <AgentPanel key={agentId} id={agentId} onClose={() => setAgentId(null)} /> : null}
@@ -349,6 +410,11 @@ function Editor() {
         onClose={() => setOpenDialog(false)}
         onOpenWorkflow={openWorkflow}
         onNew={openNewDialog}
+      />
+      <HistoryDialog
+        open={historyDialog}
+        onClose={() => setHistoryDialog(false)}
+        onAddToCanvas={addHistoryMedia}
       />
       <NewWorkflowDialog
         open={newDialog}

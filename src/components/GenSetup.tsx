@@ -1,5 +1,5 @@
 // Thiết lập sinh ảnh/video: Nhà cung cấp → Model video → Khóa API của hãng đó (kèm khóa của hãng model ảnh nếu khác hãng).
-// Dùng chung ở thẻ Agent và hộp thoại Cài đặt API: cùng MỘT dữ liệu (`genSettings` và các khóa trong chrome.storage.local),
+// Dùng chung ở thẻ Agent và hộp thoại Cài đặt API (phần giải thích ảnh / video tham chiếu chỉ ở Cài đặt): cùng MỘT dữ liệu (`genSettings` và các khóa trong chrome.storage.local),
 // nên lưu ở nơi nào thì nơi kia tự cập nhật theo (nghe `chrome.storage.onChanged`).
 
 import { useId, useState } from "react"
@@ -18,17 +18,20 @@ import { useWorkflow } from "../store"
 import { Icon } from "../ui/icons"
 import { toast } from "../ui/toast"
 import { ApiKeyField } from "./ApiKeyField"
+import { RefSupportNotes } from "./RefSupportNotes"
 
 type Props = {
   /** id node để thông báo hiện ở nhật ký của node đó; bỏ trống thì là thông báo chung. */
   source?: string
+  /** Hiện mục "Ảnh / video tham chiếu" (model nhận gì) dưới ô Model: chỉ ở hộp thoại Cài đặt API; thẻ Agent giữ gọn nên không hiện. */
+  refNotes?: boolean
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function GenSetup({ source }: Props) {
+export function GenSetup({ source, refNotes = false }: Props) {
   const t = useT()
   const providerId = useId()
   const modelId = useId()
@@ -109,6 +112,8 @@ export function GenSetup({ source }: Props) {
           ID: {videoSpec.id} · {t("settings.gen.ratios", { list: supportedRatios(videoSpec).join(", ") })}
         </p>
       ) : null}
+      {/* Chọn Model xong thì nói luôn model đó (và model ảnh của dự án) nhận ảnh / video tham chiếu thế nào. */}
+      {refNotes ? <RefSupportNotes video={videoSpec} image={imageSpec} /> : null}
       <ApiKeyField key={provider} slot={provider} showNote={more} {...(source ? { source } : {})} />
       {imageSpec ? (
         <>

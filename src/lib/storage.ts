@@ -7,6 +7,7 @@
 // Mọi thứ đọc ra đều là `unknown` rồi được kiểm tra lại: dữ liệu có thể do phiên bản cũ ghi.
 
 import type { Viewport } from "@xyflow/react"
+import { parseClip, type FlowClip } from "../graph/clipboard"
 import { sanitizeSnapshot, type Snapshot } from "../graph/snapshot"
 import { defaultName, type Assets, type Session } from "../store"
 import { isRecord } from "../types"
@@ -196,4 +197,18 @@ export async function loadGenSettings(): Promise<GenSettings> {
 
 export function saveGenSettings(settings: GenSettings): Promise<void> {
   return chrome.storage.local.set({ [GEN_SETTINGS]: settings })
+}
+
+// Bản chép của "Sao chép workflow": MỘT ô duy nhất của cả máy (không thuộc dự án nào), nên dán được sang dự án / thẻ khác và còn sau khi tải lại.
+// Có thể chứa ảnh/video của các node đã chép (unlimitedStorage lo phần dung lượng). Không bao giờ chứa khóa API: chỉ node, dây và ảnh/video của nhóm.
+/** Tên khóa trong chrome.storage.local (để giao diện nghe `chrome.storage.onChanged` và biết có gì để dán không). */
+export const FLOW_CLIPBOARD = "flowClipboard"
+
+export function saveFlowClip(clip: FlowClip): Promise<void> {
+  return chrome.storage.local.set({ [FLOW_CLIPBOARD]: clip })
+}
+
+export async function loadFlowClip(): Promise<FlowClip | null> {
+  const stored: Record<string, unknown> = await chrome.storage.local.get(FLOW_CLIPBOARD)
+  return parseClip(stored[FLOW_CLIPBOARD])
 }

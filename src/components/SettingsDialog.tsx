@@ -39,7 +39,7 @@ export function SettingsDialog({ open, onClose }: Props) {
               {t("settings.gen.title")}
             </h3>
             {/* Chỉ dựng khi mở: mỗi lần mở là một lần đọc lại cài đặt mới nhất. */}
-            {open ? <GenSetup /> : null}
+            {open ? <GenSetup refNotes /> : null}
           </section>
         </div>
         <footer className="dialog-foot">

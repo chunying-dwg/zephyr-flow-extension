@@ -26,22 +26,72 @@ export class GenError extends Error {
   }
 }
 
-/** Phần phụ thuộc môi trường, tách ra để kiểm thử bằng fetch giả và đồng hồ giả. */
+/**
+ * Người dùng bấm Dừng. KHÔNG phải lỗi: chỉ là ta thôi không chờ nữa. Nhà cung cấp không có lệnh hủy nào được dùng ở đây, nên nếu yêu cầu đã tới họ
+ * (`submitted`) thì tác vụ có thể vẫn chạy ở phía họ và vẫn tính phí; `taskId` (nếu đã có) để người dùng tra lại bên họ.
+ */
+export class CancelledError extends Error {
+  readonly provider: ProviderId | undefined
+  readonly taskId: string | undefined
+  /** Yêu cầu tạo đã được gửi đi (có thể đã tới nhà cung cấp) trước khi dừng. */
+  readonly submitted: boolean
+
+  constructor(info: { provider?: ProviderId; taskId?: string; submitted?: boolean } = {}) {
+    super("cancelled")
+    this.name = "CancelledError"
+    this.provider = info.provider
+    this.taskId = info.taskId
+    this.submitted = info.submitted ?? false
+  }
+}
+
+export function isCancelled(error: unknown): error is CancelledError {
+  return error instanceof CancelledError
+}
+
+/** Đã bấm Dừng thì ném `CancelledError` ngay (gọi ở các điểm an toàn giữa hai bước). */
+export function throwIfCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new CancelledError()
+}
+
+/** `init` kèm `signal` (nếu có): không đặt khóa `signal` khi không có, vì `exactOptionalPropertyTypes` không cho `undefined`. */
+export function withSignal(init: RequestInit, signal: AbortSignal | undefined): RequestInit {
+  return signal ? { ...init, signal } : init
+}
+
+/** Phần phụ thuộc môi trường, tách ra để kiểm thử bằng fetch giả và đồng hồ giả. `sleep` bị đánh thức sớm (ném `CancelledError`) khi `signal` báo dừng. */
 export type GenDeps = {
   fetch: (url: string, init?: RequestInit) => Promise<Response>
-  sleep: (ms: number) => Promise<void>
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>
   now: () => number
 }
 
 export const defaultDeps: GenDeps = {
   fetch: (url, init) => fetch(url, init),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep: (ms, signal) =>
+    new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new CancelledError())
+        return
+      }
+      const onAbort = () => {
+        clearTimeout(timer)
+        reject(new CancelledError())
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort)
+        resolve()
+      }, ms)
+      signal?.addEventListener("abort", onAbort, { once: true })
+    }),
   now: () => Date.now(),
 }
 
 export type GenHooks = {
   /** Báo tiến độ (vd. "Đang sinh") cho nhật ký của node. `detail` là dữ liệu kèm theo, nếu có. */
   onProgress?: (message: string, detail?: unknown) => void
+  /** Báo dừng: các lệnh gọi mạng và đoạn chờ giữa các lần hỏi trạng thái dừng ngay, và lượt sinh ném `CancelledError`. */
+  signal?: AbortSignal
 }
 
 export type GenResult = { dataUrl: string }
@@ -95,6 +145,8 @@ export async function send(
   try {
     return await deps.fetch(url, init)
   } catch (error) {
+    // Bấm Dừng làm fetch ném AbortError: không phải lỗi mạng, không được hiện như lỗi.
+    if (init.signal?.aborted) throw new CancelledError()
     // fetch chỉ ném khi không tới được máy chủ (mất mạng, thiếu quyền host sau khi cập nhật extension, bị chặn).
     const cause = error instanceof Error ? error.message : String(error)
     throw new GenError(
@@ -134,13 +186,15 @@ export async function download(
   provider: ProviderId,
   url: string,
   kind: MediaKind,
-  apiKey: string
+  apiKey: string,
+  signal?: AbortSignal
 ): Promise<string> {
   const host = hostOf(url)
   let response: Response
   try {
-    response = await deps.fetch(url, { credentials: "omit", referrerPolicy: "no-referrer" })
+    response = await deps.fetch(url, withSignal({ credentials: "omit", referrerPolicy: "no-referrer" }, signal))
   } catch (error) {
+    if (signal?.aborted) throw new CancelledError()
     const cause = error instanceof Error ? error.message : String(error)
     throw new GenError(t("gen.downloadBlocked", { host, error: clip(redact(cause, apiKey)) }))
   }
@@ -148,7 +202,13 @@ export async function download(
 
   const declared = Number(response.headers.get("content-length"))
   if (Number.isFinite(declared) && declared > MAX_RESULT_BYTES) throw new GenError(t("gen.tooLarge"))
-  const bytes = new Uint8Array(await response.arrayBuffer())
+  let bytes: Uint8Array
+  try {
+    bytes = new Uint8Array(await response.arrayBuffer())
+  } catch (error) {
+    if (signal?.aborted) throw new CancelledError()
+    throw error
+  }
   if (bytes.byteLength > MAX_RESULT_BYTES) throw new GenError(t("gen.tooLarge"))
   return toDataUrl(bytes, (response.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "", kind)
 }

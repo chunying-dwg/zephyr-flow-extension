@@ -295,7 +295,8 @@ button:disabled {
   color: var(--accent-ink);
 }
 
-.tool--run {
+.tool--run,
+.tool--stop {
   color: var(--accent);
 }
 
@@ -702,12 +703,12 @@ button:disabled {
 
 /* ───────── Nội dung node ───────── */
 
-/* Khung mặc định 3:4 (đứng). Ảnh/video nằm gọn bên trong (không cắt, không méo), phần thừa để trống. */
+/* Khung mặc định 9:16 (đứng; cùng khung mặc định của Agent, xem DEFAULT_AGENT_DATA). Ảnh/video nằm gọn bên trong (không cắt, không méo), phần thừa để trống. */
 .dropzone {
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 9 / 16;
   min-height: 120px;
   overflow: hidden;
   background: var(--panel-2);
@@ -767,7 +768,59 @@ button:disabled {
   object-fit: contain;
 }
 
-/* Node đã kéo giãn: khung lấp đầy chỗ còn lại thay vì giữ 3:4 (chiều cao do người dùng quyết định). */
+/* Video tham chiếu bằng URL: thẻ liên kết (không có khung xem trước vì không tải video về). */
+.remote-video {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  font-size: 12px;
+}
+
+.remote-video-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.remote-video-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.url-clear {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.url-clear:hover {
+  background: var(--btn-hover);
+  color: var(--text);
+}
+
+.url-clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.url-clear .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* Node đã kéo giãn: khung lấp đầy chỗ còn lại thay vì giữ 9:16 (chiều cao do người dùng quyết định). */
 .node--sized .dropzone {
   flex: 1 1 0;
   aspect-ratio: auto;
@@ -840,6 +893,8 @@ button:disabled {
   outline: none;
 }
 
+/* Khung kết quả theo đúng tỷ lệ của Agent nối vào (aspect-ratio đặt trong GenerateNode); chưa nối thì 9:16 như khung của node Ảnh/Video.
+   Không đặt max-height: giới hạn chiều cao sẽ làm khung đứng 9:16 bị ép thành khung ngang. */
 .preview {
   position: relative;
   display: flex;
@@ -848,7 +903,6 @@ button:disabled {
   justify-content: center;
   gap: 10px;
   width: 100%;
-  max-height: 220px;
   overflow: hidden;
   padding: 12px;
   background: var(--panel-2);
@@ -870,7 +924,6 @@ button:disabled {
 
 .node--sized .preview {
   width: min(100cqw, calc(100cqh * var(--ratio)));
-  max-height: none;
 }
 
 /* Ảnh mặc định: co theo ô (tỷ lệ nào cũng vừa), chữ nằm dưới. */
@@ -1010,6 +1063,40 @@ button:disabled {
   width: min(680px, 92vw);
 }
 
+/* Mỗi hàng dự án có 4 nút (Mở, Nhân bản, Tải xuống, Xóa) + chip tiến trình: rộng hơn để cột tên không bị cắt ("Tên (bản sao 3)"). */
+.dialog--open {
+  width: min(860px, 94vw);
+}
+
+/* "Ảnh / video tham chiếu" dưới ô Model (thẻ Agent + Cài đặt API): model đang dùng nhận gì, rồi giới hạn của hãng theo loại. */
+.ref-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ref-notes .field-label,
+.ref-notes .field-note {
+  margin: 0;
+}
+
+.ref-models,
+.ref-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ref-limits-head {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .dialog::backdrop {
   background: var(--backdrop);
 }
@@ -1088,12 +1175,166 @@ button:disabled {
 .workflow-info span {
   color: var(--muted);
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .workflow-empty {
   padding: 28px 10px;
   color: var(--muted);
   text-align: center;
+}
+
+/* ───────── Hộp thoại Lịch sử đã tạo ───────── */
+
+.dialog--history {
+  width: min(760px, 94vw);
+}
+
+.history-summary {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+}
+
+.history-item:hover {
+  background: var(--panel-2);
+}
+
+.history-row {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.history-thumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.history-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.history-thumb svg {
+  width: 24px;
+  height: 24px;
+}
+
+.history-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Lời nhắc dài: tối đa 2 dòng, đủ chữ nằm ở title (rê chuột) và nút Chép lời nhắc. */
+.history-prompt {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.history-chip {
+  padding: 1px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.history-meta {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.history-actions .btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.history-actions .btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.history-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.history-preview img,
+.history-preview video {
+  max-width: 100%;
+  max-height: 46vh;
+  border-radius: 6px;
+}
+
+/* Câu ghi chú co lại nhường chỗ cho hai nút bên phải; nút không bao giờ bị xuống dòng. */
+.history-keep {
+  flex: 1;
+  min-width: 0;
+  padding-right: 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.dialog--history .dialog-foot {
+  gap: 8px;
+}
+
+.dialog--history .dialog-foot .btn {
+  flex: none;
+  white-space: nowrap;
 }
 
 /* ───────── Hộp thoại cài đặt API key ───────── */
@@ -1330,6 +1571,8 @@ button:disabled {
   border: none;
   border-radius: 8px;
   text-align: left;
+  /* Nhãn dài ("Dán workflow (4 node)") không xuống dòng: khung menu được đo theo chiều rộng thật rồi mới dời vào trong cửa sổ khi bấm sát mép phải. */
+  white-space: nowrap;
 }
 
 .menu-item svg {
@@ -1358,6 +1601,14 @@ button:disabled {
 .menu-item--danger:hover,
 .menu-item--danger:focus-visible {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+/* Dòng tiêu đề của menu (không phải một mục): "Thêm node tại đây". */
+.menu-title {
+  margin: 0;
+  padding: 4px 10px 6px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .menu-sep {
@@ -1509,15 +1760,128 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* Nút Dừng: lớp phủ không nhận chuột, riêng nút này thì có. Trung tính (không đỏ: đỏ chỉ dành cho Xóa). */
+.busy-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.busy-stop:hover {
+  border-color: var(--accent);
+}
+
+.busy-stop:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.busy-stop svg {
+  width: 12px;
+  height: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .busy-spin {
     animation: none;
   }
 }
 
-/* Chip nằm cuối tiêu đề node. */
+/* Chip nằm cuối tiêu đề node (khoảng trống `.node-head-gap` đẩy chip và nút nguồn về phía phải). */
 .node-head .run-chip {
-  margin-left: auto;
+  margin-left: 0;
+}
+
+.node-head-gap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ───────── Bật / tắt node ───────── */
+
+/* Công tắc ở cuối tiêu đề node (và đầu thẻ Agent). Đang bật: nút xám lặng; đang tắt: viền + màu nhấn để dễ thấy mà bật lại. */
+.node-power {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.node-power svg {
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+}
+
+.node-power:hover {
+  background: var(--btn-hover);
+  color: var(--text);
+}
+
+.node-power.is-off {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Node tắt: thân mờ, viền nét đứt, tiêu đề nhạt (nút nguồn giữ nguyên độ đậm để còn thấy mà bật). */
+.node--off {
+  border-style: dashed;
+}
+
+.node--off .node-body {
+  opacity: 0.4;
+}
+
+.node--off .node-head > svg,
+.node--off .node-title,
+.node--off .node-index {
+  opacity: 0.55;
+}
+
+/* Chip "Đã tắt": cùng dáng với chip tiến trình, viền nét đứt, không có chấm. */
+.off-chip {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* Dây chạm node tắt: mờ + nét đứt (không còn dữ liệu chảy qua). */
+.react-flow__edge.edge--off .react-flow__edge-path {
+  opacity: 0.35;
+  stroke-dasharray: 5 4;
+}
+
+.agent-off-note {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* ───────── Node Agent ───────── */
@@ -1552,13 +1916,9 @@ button:disabled {
   pointer-events: none;
 }
 
-/* Đầu của node gọn chỉ có chip tiến trình, căn giữa phía trên node. */
+/* Đầu của node gọn: số thứ tự bên trái; chip tiến trình (hoặc "Đã tắt") và nút nguồn bên phải. */
 .node-head--chip {
-  justify-content: center;
-}
-
-.node-head--chip .run-chip {
-  margin-left: 0;
+  justify-content: flex-start;
 }
 
 /* Ô chọn trong thẻ (Model): chữ thường, rộng hết hàng. Bỏ mũi tên gốc của trình duyệt (dấu "v" mảnh sát mép) để vẽ
@@ -1651,6 +2011,17 @@ button:disabled {
 }
 
 .agent-panel-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Nút Dừng ở đầu thẻ Agent (chỉ hiện khi Agent đang chạy). */
+.agent-panel-stop {
+  flex: none;
+  color: var(--accent);
+}
+
+.agent-panel-stop svg {
   width: 16px;
   height: 16px;
 }

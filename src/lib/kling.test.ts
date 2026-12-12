@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { t } from "../i18n"
-import { MAX_POLL_FAILURES, MAX_WAIT_MS, POLL_MS, GenError, type GenDeps } from "./gen-client"
+import { CancelledError, MAX_POLL_FAILURES, MAX_WAIT_MS, POLL_MS, GenError, type GenDeps } from "./gen-client"
 import { DEFAULT_GEN_CONFIG, buildGenRequest } from "./gen-models"
 import { KLING_BASE, klingCodeError, klingCreate, klingGenerate } from "./kling"
 
@@ -81,6 +81,53 @@ describe("klingCreate (đổi yêu cầu trung lập sang schema Kling)", () => 
       ],
       settings: { aspect_ratio: "3:4", duration: 5, resolution: "720p" },
     })
+  })
+
+  test("video có video tham chiếu bằng URL: /omni-video, feature_video (url + id) đặt SAU prompt và ảnh", () => {
+    const url = "https://cdn.example.com/clips/a.mp4?X-Amz-Signature=abc"
+    const built = buildGenRequest(
+      {
+        mode: "video",
+        ratio: "16:9",
+        duration: 5,
+        prompt: "theo @image_1 và @video_1",
+        refs: [{ id: "image_1", base64: "AAAA" }],
+        refVideos: [
+          { id: "video_1", url },
+          { id: "video_2", url: "https://cdn.example.com/b.mov" },
+        ],
+      },
+      { ...DEFAULT_GEN_CONFIG, videoResolution: "720p" }
+    )
+    expect(klingCreate(built, "video")).toEqual({
+      path: "/omni-video/kling-4.0",
+      body: {
+        contents: [
+          { type: "prompt", text: "theo @image_1 và @video_1" },
+          { type: "refer_image", url: "AAAA", id: "image_1" },
+          { type: "feature_video", url, id: "video_1" },
+          { type: "feature_video", url: "https://cdn.example.com/b.mov", id: "video_2" },
+        ],
+        settings: { aspect_ratio: "16:9", duration: 5, resolution: "720p" },
+      },
+    })
+  })
+
+  test("chỉ có video tham chiếu (không ảnh) vẫn đi /omni-video; không có gì thì vẫn /text-to-video", () => {
+    const onlyVideo = buildGenRequest(
+      {
+        mode: "video",
+        ratio: "16:9",
+        duration: 5,
+        prompt: "x",
+        refVideos: [{ id: "video_1", url: "https://cdn.example.com/a.mp4" }],
+      },
+      DEFAULT_GEN_CONFIG
+    )
+    const { path, body } = klingCreate(onlyVideo, "video")
+    expect(path).toBe("/omni-video/kling-4.0")
+    expect(JSON.stringify(body)).not.toContain("refer_image")
+    expect(klingCreate(videoRequest, "video").path).toBe("/text-to-video/kling-4.0")
   })
 
   test("ảnh có ảnh tham chiếu: vẫn /image-generation, refer_image nối sau prompt; không ảnh thì contents chỉ có prompt", () => {
@@ -288,6 +335,79 @@ describe("klingGenerate: hỏi trạng thái", () => {
     const error = await klingGenerate(videoRequest, "video", KEY, {}, deps).catch((e: Error) => e.message)
     expect(error).toContain("task-1")
     expect(error).toContain("Kling AI")
+  })
+})
+
+describe("klingGenerate: dừng", () => {
+  /** Môi trường giả như `fakeDeps`, nhưng `sleep` bị đánh thức khi tín hiệu báo dừng (giống bản thật) và gọi `onSleep` để test bấm dừng đúng lúc. */
+  function stoppable(replies: Response[], onSleep: (n: number) => void) {
+    const base = fakeDeps(replies)
+    let sleeps = 0
+    const deps: GenDeps = {
+      ...base.deps,
+      sleep: (ms, signal) => {
+        sleeps += 1
+        onSleep(sleeps)
+        if (signal?.aborted) return Promise.reject(new CancelledError())
+        return base.deps.sleep(ms, signal)
+      },
+    }
+    return { deps, calls: base.calls }
+  }
+
+  test("bấm dừng lúc đang chờ kết quả → CancelledError mang mã tác vụ + hãng; không hỏi thêm, không tải gì", async () => {
+    const controller = new AbortController()
+    const { deps, calls } = stoppable([created(), task("processing"), done("video")], (n) => {
+      if (n === 2) controller.abort() // lần chờ thứ hai (sau một lần hỏi thấy "processing")
+    })
+    const error = await klingGenerate(videoRequest, "video", KEY, { signal: controller.signal }, deps).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(CancelledError)
+    const stopped = error as CancelledError
+    expect(stopped.taskId).toBe("task-1")
+    expect(stopped.provider).toBe("kling")
+    expect(stopped.submitted).toBe(true)
+    expect(calls).toHaveLength(2) // tạo + một lần hỏi; không hỏi tiếp, không tải
+  })
+
+  test("đã dừng trước khi gửi → chưa gọi mạng lần nào, submitted = false", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const { deps, calls } = fakeDeps([created()])
+    const error = await klingGenerate(videoRequest, "video", KEY, { signal: controller.signal }, deps).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(CancelledError)
+    expect((error as CancelledError).submitted).toBe(false)
+    expect((error as CancelledError).taskId).toBeUndefined()
+    expect(calls).toHaveLength(0)
+  })
+
+  test("bấm dừng lúc đang gửi lệnh tạo → submitted = true nhưng chưa có mã tác vụ (yêu cầu có thể đã tới Kling)", async () => {
+    const controller = new AbortController()
+    const deps: GenDeps = {
+      fetch: () => {
+        controller.abort()
+        return Promise.reject(new DOMException("aborted", "AbortError"))
+      },
+      sleep: () => Promise.resolve(),
+      now: () => 0,
+    }
+    const error = await klingGenerate(videoRequest, "video", KEY, { signal: controller.signal }, deps).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(CancelledError)
+    expect((error as CancelledError).submitted).toBe(true)
+    expect((error as CancelledError).taskId).toBeUndefined()
+  })
+
+  test("signal được truyền cho cả lệnh tạo lẫn lệnh hỏi trạng thái; khóa không lọt vào thông tin dừng", async () => {
+    const controller = new AbortController()
+    const { deps, calls } = fakeDeps([created(), done("video"), file(MP4, "video/mp4")()])
+    await klingGenerate(videoRequest, "video", KEY, { signal: controller.signal }, deps)
+    expect(calls.map((c) => c.init?.signal)).toEqual([controller.signal, controller.signal, controller.signal])
+    expect(JSON.stringify(new CancelledError({ provider: "kling", taskId: "task-1", submitted: true }))).not.toContain(KEY)
+  })
+
+  test("không có signal thì chạy y như trước (không đặt khóa signal)", async () => {
+    const { deps, calls } = fakeDeps([created(), done("video"), file(MP4, "video/mp4")()])
+    await klingGenerate(videoRequest, "video", KEY, {}, deps)
+    expect(calls.every((c) => c.init === undefined || !("signal" in c.init))).toBe(true)
   })
 })
 

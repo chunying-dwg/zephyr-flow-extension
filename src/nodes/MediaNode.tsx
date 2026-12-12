@@ -18,7 +18,11 @@ export function MediaNodeView({ id, data }: NodeProps<MediaNode>) {
   const seconds =
     data.assetId !== null && measured?.assetId === data.assetId ? measured.seconds : null
 
+  // Bấm vào ô trống mở hộp thoại chọn file của hệ điều hành (URL thì dán vào canvas bằng Ctrl/⌘ + V, xem `paste-media.ts`).
   const pickFile = () => pickMediaFile(id)
+
+  // Video tham chiếu bằng URL công khai (không có file): hiện thẻ liên kết thay cho khung xem trước.
+  const remoteUrl = data.kind === "video" && data.url ? data.url : undefined
 
   function syncDuration(video: HTMLVideoElement) {
     if (data.assetId === null) return
@@ -57,8 +61,8 @@ export function MediaNodeView({ id, data }: NodeProps<MediaNode>) {
   }
 
   const addedLabel = formatAddedAt(data.addedAt)
-  const empty = !url
-  const className = ["dropzone", url ? "dropzone--filled" : "", over ? "dropzone--over" : ""]
+  const empty = !url && !remoteUrl
+  const className = ["dropzone", url || remoteUrl ? "dropzone--filled" : "", over ? "dropzone--over" : ""]
     .filter(Boolean)
     .join(" ")
 
@@ -73,7 +77,17 @@ export function MediaNodeView({ id, data }: NodeProps<MediaNode>) {
           ? { role: "button", tabIndex: 0, onClick: pickFile, onKeyDown: handleKeyDown }
           : {})}
       >
-        {url && data.kind === "video" ? (
+        {remoteUrl ? (
+          <span className="remote-video">
+            <span className="dropzone-icon">
+              <Icon name="link" />
+            </span>
+            <span className="remote-video-label">{t("media.url.label")}</span>
+            <span className="remote-video-name" title={data.name}>
+              {data.name}
+            </span>
+          </span>
+        ) : url && data.kind === "video" ? (
           <video
             className="nodrag"
             src={url}
@@ -95,6 +109,34 @@ export function MediaNodeView({ id, data }: NodeProps<MediaNode>) {
           </span>
         )}
       </div>
+
+      {remoteUrl ? (
+        <div className="media-row">
+          <span className="media-name" title={data.name}>
+            {t("media.url.label")}
+          </span>
+          <span className="media-meta">
+            {addedLabel !== null && data.addedAt !== undefined ? (
+              <time
+                className="media-time"
+                dateTime={new Date(data.addedAt).toISOString()}
+                title={t("media.addedAt", { time: formatFullDateTime(data.addedAt) })}
+              >
+                {addedLabel}
+              </time>
+            ) : null}
+            <button
+              type="button"
+              className="url-clear nodrag"
+              title={t("media.url.clear")}
+              aria-label={t("media.url.clear")}
+              onClick={() => useWorkflow.getState().clearMedia(id)}
+            >
+              <Icon name="close" />
+            </button>
+          </span>
+        </div>
+      ) : null}
 
       {url ? (
         <div className="media-row">

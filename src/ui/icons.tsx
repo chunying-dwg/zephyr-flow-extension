@@ -5,6 +5,7 @@ export type IconName =
   | "pointer"
   | "hand"
   | "play"
+  | "stop"
   | "undo"
   | "redo"
   | "image"
@@ -31,6 +32,10 @@ export type IconName =
   | "eyeOff"
   | "globe"
   | "loader"
+  | "link"
+  | "power"
+  | "history"
+  | "paste"
 
 // Icon đặc: mặc định tô kín bằng `currentColor` (kế thừa màu chữ), không viền.
 // Phần cần nét (đuôi mũi tên, tia nắng, dây nối) khai báo riêng bằng LINE; góc nhọn cần bo thì dùng ROUND.
@@ -59,6 +64,8 @@ const SHAPES: Record<IconName, ReactNode> = {
     />
   ),
   play: <path {...ROUND} strokeWidth={1.6} d="M7 4.5l12 7.5-12 7.5z" />,
+  // Dừng: hình vuông đặc, bo góc bằng nét viền (cùng cách vẽ với `play`).
+  stop: <path {...ROUND} strokeWidth={1.6} d="M6.5 6.5h11v11h-11z" />,
   undo: (
     <>
       <path d="M3 10l6-6v12z" />
@@ -228,6 +235,21 @@ const SHAPES: Record<IconName, ReactNode> = {
       <path {...LINE} strokeWidth={2.6} d="M4 4l16 16" />
     </>
   ),
+  // Nút nguồn (bật/tắt node): vòng hở ở trên và một gạch đứng.
+  power: (
+    <>
+      <path {...LINE} strokeWidth={2.4} d="M12 3.5v8" />
+      <path {...LINE} strokeWidth={2.4} d="M7.2 6.6a7.5 7.5 0 109.6 0" />
+    </>
+  ),
+  // Đường dẫn (video bằng URL): hai mắt xích nối nhau.
+  link: (
+    <path
+      {...LINE}
+      strokeWidth={2.4}
+      d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"
+    />
+  ),
   // Vòng chờ: vành mờ + cung sáng, quay bằng CSS (`.busy-spin`).
   loader: (
     <>
@@ -246,6 +268,21 @@ const SHAPES: Record<IconName, ReactNode> = {
       />
     </>
   ),
+  // Dán: bảng kẹp giấy — thân viền nét, kẹp ở trên đặc.
+  paste: (
+    <>
+      <path {...LINE} strokeWidth={2} d="M8 5H6.5a2 2 0 00-2 2v11.5a2 2 0 002 2h11a2 2 0 002-2V7a2 2 0 00-2-2H16" />
+      <rect x="8" y="3" width="8" height="4.5" rx="1.5" />
+    </>
+  ),
+  // Lịch sử: đồng hồ có cung tròn quay ngược chiều kim đồng hồ, đầu cung là mũi tên đặc chỉ vào chỗ hở.
+  history: (
+    <>
+      <path {...LINE} strokeWidth={2.2} d="M5.11 10.7A7.5 7.5 0 1 0 9.94 4.95" />
+      <path {...ROUND} strokeWidth={1} d="M6.93 6.04L10.9 7.58 8.98 2.32z" />
+      <path {...LINE} strokeWidth={2} d="M12.5 8.3v4.2l3 1.8" />
+    </>
+  ),
 }
 
 /** Khung sát nét vẽ của từng icon `[x, y, rộng, cao]` trong hệ 24×24 (đã tính cả nét viền). Đo bằng ảnh, xem `icons.test.ts`. */
@@ -254,6 +291,7 @@ export const TIGHT_BOX: Partial<Record<IconName, readonly [number, number, numbe
   pointer: [4.2, 2.2, 15.6, 17.6],
   hand: [1.4, 1.4, 21.2, 21.2],
   play: [6.2, 3.7, 13.6, 16.6],
+  stop: [5.7, 5.7, 12.6, 12.6],
   undo: [3, 4, 18, 18.5],
   redo: [3, 4, 18, 18.5],
   arrange: [3, 4, 18, 16],
@@ -262,6 +300,7 @@ export const TIGHT_BOX: Partial<Record<IconName, readonly [number, number, numbe
   open: [3, 5, 18, 15],
   save: [3, 3, 18, 18],
   saveAs: [3, 3, 18, 18],
+  history: [3.9, 1.83, 17.2, 18.78],
   reset: [3, 3.03, 17.98, 18.03],
   globe: [2, 2, 20, 20],
   sun: [1.4, 1.4, 21.2, 21.2],

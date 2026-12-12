@@ -7,7 +7,8 @@
 // sai chỉ lộ ra khi API từ chối lúc chạy (và có model còn tính phí rồi mới báo lỗi). Thêm model mới = thêm một dòng ở đây + đọc đúng schema của nó.
 
 import { t, type MsgKey } from "../i18n"
-import { isRecord, RATIOS, type MediaKind, type ProjectGen, type Ratio, type RefImage } from "../types"
+import { isRecord, RATIOS, type MediaKind, type ProjectGen, type Ratio, type RefClip, type RefImage, type RefVideo } from "../types"
+import { base64Bytes, refsTotalBytes } from "./ref-images"
 import type { ProviderId } from "./providers"
 
 /** Một giá trị cho tham số chất lượng (độ phân giải) của model. Nhãn: chữ cố định (`label`) hoặc khóa dịch (`labelKey`). */
@@ -36,6 +37,18 @@ export type GenModelSpec = {
   tier?: GenTier
   /** Số ảnh tham chiếu tối đa một lượt gửi được (theo tài liệu hãng). Không có = model chưa được nối để nhận ảnh tham chiếu. */
   maxRefImages?: number
+  /** Số video tham chiếu tối đa một lượt gửi được (mức cao nhất; xem `maxRefVideosByDuration` nếu còn phụ thuộc thời lượng đầu ra). Không có = model chưa được nối để nhận video tham chiếu. */
+  maxRefVideos?: number
+  /** Cách gửi video tham chiếu: `url` (mặc định; hãng tự tải URL công khai, như Kling) hoặc `inline` (extension tải / đọc video rồi nhúng base64 vào thân yêu cầu, như Gemini Omni). */
+  refVideoVia?: "url" | "inline"
+  /** Thời lượng tối đa (giây) của MỖI video tham chiếu gửi trực tiếp (`inline`). */
+  maxRefVideoSeconds?: number
+  /** Số video tham chiếu tối đa theo thời lượng video đầu ra: mục đầu tiên có `upTo` ≥ thời lượng đầu ra thì dùng `max`. Không có = luôn `maxRefVideos`. */
+  maxRefVideosByDuration?: readonly { upTo: number; max: number }[]
+  /** Tổng dung lượng (byte, đã giải mã) tối đa của mọi ảnh VÀ video tham chiếu gửi trực tiếp trong một lượt. Chỉ đặt cho hãng gửi trực tiếp trong thân yêu cầu (Gemini). */
+  maxRefBytes?: number
+  /** Khóa dịch của đoạn giới hạn riêng của hãng cho ảnh / video tham chiếu (hiện trong Cài đặt API, mục Ảnh / video tham chiếu). Chỉ đặt cho loại model nhận. */
+  refLimits?: { image?: MsgKey; video?: MsgKey }
 }
 
 const ALL_ASPECTS = {
@@ -51,6 +64,12 @@ const RES = (...values: string[]): GenTier => ({
   options: values.map((value) => ({ value, label: value.replace(/k$/, "K") })),
 })
 
+/**
+ * Gemini gửi ảnh tham chiếu trực tiếp (base64) trong thân yêu cầu. Tài liệu hãng nêu giới hạn 20MB cho cả yêu cầu khi gửi trực tiếp (các trang khác nêu số lớn
+ * hơn, không thống nhất) nên lấy số thấp để báo trước thay vì để hãng từ chối: base64 phình thêm 1/3 nên dữ liệu ảnh tối đa 15MB ≈ 20MB trong thân yêu cầu.
+ */
+const GEMINI_MAX_REF_BYTES = 15 * 1024 * 1024
+
 export const VIDEO_MODELS: readonly GenModelSpec[] = [
   {
     id: "kling-4.0",
@@ -63,6 +82,8 @@ export const VIDEO_MODELS: readonly GenModelSpec[] = [
     defaultDuration: 10,
     tier: RES("720p", "1080p", "4k"),
     maxRefImages: 10,
+    maxRefVideos: 5,
+    refLimits: { image: "refs.limits.klingImage", video: "refs.limits.klingVideo" },
   },
   {
     id: "gemini-omni-1.2-flash",
@@ -74,6 +95,17 @@ export const VIDEO_MODELS: readonly GenModelSpec[] = [
     durations: [3, 5, 8, 10, 15],
     defaultDuration: 10,
     tier: RES("360p", "720p", "1080p", "4k"),
+    maxRefImages: 6,
+    maxRefVideos: 3,
+    refVideoVia: "inline",
+    maxRefVideoSeconds: 3,
+    // Tài liệu Omni: video đầu ra 3–10 giây nhận tối đa 3 video tham chiếu, 11–15 giây chỉ 1; mỗi video tối đa 3 giây.
+    maxRefVideosByDuration: [
+      { upTo: 10, max: 3 },
+      { upTo: 15, max: 1 },
+    ],
+    maxRefBytes: GEMINI_MAX_REF_BYTES,
+    refLimits: { image: "refs.limits.geminiOmniImage", video: "refs.limits.geminiOmniVideo" },
   },
 ]
 
@@ -87,6 +119,7 @@ export const IMAGE_MODELS: readonly GenModelSpec[] = [
     ratios: ALL_ASPECTS,
     tier: RES("2k", "4k", "8k"),
     maxRefImages: 10,
+    refLimits: { image: "refs.limits.klingImage" },
   },
   {
     id: "gemini-nano-banana-3",
@@ -96,6 +129,9 @@ export const IMAGE_MODELS: readonly GenModelSpec[] = [
     maxPrompt: null,
     ratios: ALL_ASPECTS,
     tier: RES("1K", "2K", "4K", "8K"),
+    maxRefImages: 14,
+    maxRefBytes: GEMINI_MAX_REF_BYTES,
+    refLimits: { image: "refs.limits.nanoBananaImage" },
   },
   {
     id: "gemini-3.1-flash-image",
@@ -105,6 +141,9 @@ export const IMAGE_MODELS: readonly GenModelSpec[] = [
     maxPrompt: null,
     ratios: ALL_ASPECTS,
     tier: RES("1K", "2K", "4K"),
+    maxRefImages: 14,
+    maxRefBytes: GEMINI_MAX_REF_BYTES,
+    refLimits: { image: "refs.limits.nanoBananaImage" },
   },
   {
     id: "gemini-3-pro-image",
@@ -114,6 +153,9 @@ export const IMAGE_MODELS: readonly GenModelSpec[] = [
     maxPrompt: null,
     ratios: ALL_ASPECTS,
     tier: RES("1K", "2K", "4K"),
+    maxRefImages: 14,
+    maxRefBytes: GEMINI_MAX_REF_BYTES,
+    refLimits: { image: "refs.limits.nanoBananaProImage" },
   },
 ]
 
@@ -164,6 +206,20 @@ export function fitDuration(spec: GenModelSpec, duration: number): number {
   const allowed = spec.durations ?? []
   if (allowed.includes(duration)) return duration
   return spec.defaultDuration ?? allowed[0] ?? duration
+}
+
+/** Cách model gửi video tham chiếu; `null` = chưa nối để nhận video. */
+export function refVideoVia(spec: GenModelSpec): "url" | "inline" | null {
+  return (spec.maxRefVideos ?? 0) > 0 ? (spec.refVideoVia ?? "url") : null
+}
+
+/** Số video tham chiếu model nhận được khi video đầu ra dài `duration` giây (có model giảm số này khi video đầu ra dài hơn). */
+export function maxRefVideosFor(spec: GenModelSpec, duration: number): number {
+  const base = spec.maxRefVideos ?? 0
+  const steps = spec.maxRefVideosByDuration
+  if (!steps || steps.length === 0) return base
+  const step = steps.find((entry) => duration <= entry.upTo)
+  return Math.min(base, step ? step.max : Math.min(...steps.map((entry) => entry.max)))
 }
 
 export function tierOption(spec: GenModelSpec, value: string): TierOption | undefined {
@@ -221,6 +277,10 @@ export type GenRequest = {
   adjusted: string[]
   /** Ảnh tham chiếu kèm theo (rỗng = chỉ lời nhắc). Nằm ngoài `body` để không lọt vào nhật ký cùng các thông số gửi. */
   refs: RefImage[]
+  /** Video tham chiếu bằng URL kèm theo (rỗng = không có). Cũng nằm ngoài `body`: URL có thể mang chữ ký nên không ghi vào nhật ký. */
+  refVideos: RefVideo[]
+  /** Video tham chiếu gửi trực tiếp (base64) kèm theo (rỗng = không có). Nằm ngoài `body` như ảnh: dữ liệu không bao giờ vào nhật ký. */
+  refClips: RefClip[]
 }
 
 /** Đầu vào chưa đủ điều kiện gửi (lời nhắc quá dài, model không hỗ trợ tỷ lệ): báo trước khi gọi mạng, chưa tốn gì. */
@@ -268,7 +328,15 @@ function applyTier(spec: GenModelSpec, value: string, body: GenRequest["body"], 
 }
 
 export function buildGenRequest(
-  job: { mode: MediaKind; ratio: Ratio; duration: number; prompt: string; refs?: readonly RefImage[] },
+  job: {
+    mode: MediaKind
+    ratio: Ratio
+    duration: number
+    prompt: string
+    refs?: readonly RefImage[]
+    refVideos?: readonly RefVideo[]
+    refClips?: readonly RefClip[]
+  },
   config: GenConfig
 ): GenRequest {
   const id = job.mode === "video" ? config.videoModel : config.imageModel
@@ -293,17 +361,54 @@ export function buildGenRequest(
     )
   }
 
+  // Thời lượng đầu ra thật sự gửi đi (có thể bị đưa về giá trị model cho phép): số video tham chiếu tối đa phụ thuộc vào nó.
+  const outDuration = spec.kind === "video" ? fitDuration(spec, job.duration) : undefined
   const refs = [...(job.refs ?? [])]
+  const refClips = [...(job.refClips ?? [])]
   if (refs.length > 0) {
     const max = spec.maxRefImages ?? 0
     if (max === 0) throw new GenInputError(t("gen.refsUnsupported", { model: spec.label }))
     if (refs.length > max) throw new GenInputError(t("gen.refsTooMany", { model: spec.label, max, n: refs.length }))
   }
+  // Dung lượng gửi trực tiếp tính chung ảnh + video (cùng nằm trong một thân yêu cầu).
+  const total = refsTotalBytes(refs) + refClips.reduce((sum, clip) => sum + base64Bytes(clip.base64), 0)
+  if (spec.maxRefBytes !== undefined && total > spec.maxRefBytes) {
+    throw new GenInputError(
+      t("gen.refsTooBig", {
+        model: spec.label,
+        max: Math.floor(spec.maxRefBytes / 1024 / 1024),
+        mb: (total / 1024 / 1024).toFixed(1),
+      })
+    )
+  }
+  const refVideos = [...(job.refVideos ?? [])]
+  const via = refVideoVia(spec)
+  if (refVideos.length > 0) {
+    if (via !== "url") throw new GenInputError(t("gen.refVideosUnsupported", { model: spec.label }))
+    const max = spec.maxRefVideos ?? 0
+    if (refVideos.length > max) {
+      throw new GenInputError(t("gen.refVideosTooMany", { model: spec.label, max, n: refVideos.length }))
+    }
+  }
+  if (refClips.length > 0) {
+    if (via !== "inline") throw new GenInputError(t("gen.refVideosUnsupported", { model: spec.label }))
+    const max = maxRefVideosFor(spec, outDuration ?? job.duration)
+    if (refClips.length > max) {
+      throw new GenInputError(
+        t("gen.refVideosTooManyFor", { model: spec.label, max, n: refClips.length, duration: outDuration ?? job.duration })
+      )
+    }
+    const limit = spec.maxRefVideoSeconds
+    const tooLong = limit === undefined ? undefined : refClips.find((clip) => clip.seconds > limit)
+    if (tooLong && limit !== undefined) {
+      throw new GenInputError(t("gen.refClipTooLong", { model: spec.label, seconds: tooLong.seconds.toFixed(2), max: limit }))
+    }
+  }
 
   const body: GenRequest["body"] = { model: spec.id, promptText: prompt, ratio }
   const adjusted: string[] = []
-  if (spec.kind === "video") {
-    const duration = fitDuration(spec, job.duration)
+  if (spec.kind === "video" && outDuration !== undefined) {
+    const duration = outDuration
     if (duration !== job.duration) {
       adjusted.push(t("gen.durationAdjusted", { model: spec.label, from: job.duration, to: duration }))
     }
@@ -312,7 +417,7 @@ export function buildGenRequest(
   } else {
     applyTier(spec, config.imageQuality, body, adjusted)
   }
-  return { spec, body, adjusted, refs }
+  return { spec, body, adjusted, refs, refVideos, refClips }
 }
 
 /** Một dòng cho nhật ký: model + các thông số thật sự được gửi (không kèm lời nhắc). */
@@ -321,6 +426,8 @@ export function describeGenRequest(request: GenRequest): string {
   const parts: string[] = [spec.label, String(body.ratio)]
   if (typeof body.duration === "number") parts.push(t("gen.seconds", { n: body.duration }))
   if (request.refs.length > 0) parts.push(t("gen.refsN", { n: request.refs.length }))
+  if (request.refVideos.length > 0) parts.push(t("gen.refVideosN", { n: request.refVideos.length }))
+  if (request.refClips.length > 0) parts.push(t("gen.refVideosN", { n: request.refClips.length }))
   const chosen = body.resolution
   if (typeof chosen === "string") {
     const option = tierOption(spec, chosen)

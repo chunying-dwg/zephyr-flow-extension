@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { t } from "../i18n"
-import { MAX_POLL_FAILURES, POLL_MS, type GenDeps } from "./gen-client"
+import { CancelledError, MAX_POLL_FAILURES, POLL_MS, type GenDeps } from "./gen-client"
 import { DEFAULT_GEN_CONFIG, buildGenRequest } from "./gen-models"
-import { GEMINI_BASE, GEMINI_IMAGE_REVISION, geminiCreate, geminiGenerate } from "./gemini"
+import { GEMINI_BASE, GEMINI_IMAGE_REVISION, GEMINI_VIDEO_REF_TASK, geminiCreate, geminiGenerate } from "./gemini"
 
 const KEY = "key_SECRET_0123456789"
 const B64 = "AAAA" // 3 byte 0
@@ -75,6 +75,53 @@ describe("geminiCreate (đổi yêu cầu trung lập sang schema Interactions)"
       input: "một con mèo",
       response_format: { type: "image", aspect_ratio: "16:9", image_size: "2K" },
     })
+  })
+})
+
+describe("geminiCreate: ảnh tham chiếu", () => {
+  const refs = [
+    { id: "image_1", base64: "QUJD", mime: "image/jpeg" as const },
+    { id: "image_2", base64: "REVG", mime: "image/png" as const },
+  ]
+
+  test("có ảnh: `input` là mảng khối phẳng, ảnh trước (đúng thứ tự nối) rồi lời nhắc; base64 trần kèm mime_type", () => {
+    const built = buildGenRequest(
+      { mode: "image", ratio: "16:9", duration: 10, prompt: "ghép hai ảnh", refs },
+      { ...DEFAULT_GEN_CONFIG, imageModel: "gemini-nano-banana-3" }
+    )
+    expect(geminiCreate(built, "image").input).toEqual([
+      { type: "image", data: "QUJD", mime_type: "image/jpeg" },
+      { type: "image", data: "REVG", mime_type: "image/png" },
+      { type: "text", text: "ghép hai ảnh" },
+    ])
+  })
+
+  test("Omni (video) cũng nhận ảnh theo cùng dạng; không ảnh thì `input` vẫn là chuỗi lời nhắc", () => {
+    const withRefs = buildGenRequest(
+      { mode: "video", ratio: "9:16", duration: 5, prompt: "mèo chạy", refs: refs.slice(0, 1) },
+      { ...DEFAULT_GEN_CONFIG, videoModel: "gemini-omni-1.2-flash" }
+    )
+    expect(geminiCreate(withRefs, "video").input).toEqual([
+      { type: "image", data: "QUJD", mime_type: "image/jpeg" },
+      { type: "text", text: "mèo chạy" },
+    ])
+    expect(geminiCreate(video(), "video").input).toBe("một con mèo")
+  })
+
+  test("gửi đi: thân yêu cầu chứa ảnh, nhưng tiến trình / lỗi không chứa base64 và khóa không ở trong thân", async () => {
+    const built = buildGenRequest(
+      { mode: "image", ratio: "1:1", duration: 10, prompt: "x", refs },
+      { ...DEFAULT_GEN_CONFIG, imageModel: "gemini-3-pro-image" }
+    )
+    const { deps, calls } = fakeDeps([json(output("image", "image/png"))])
+    const messages: string[] = []
+    const result = await geminiGenerate(built, "image", KEY, { onProgress: (m) => messages.push(m) }, deps)
+    expect(result.dataUrl.startsWith("data:image/png")).toBe(true)
+    const sent = String(calls[0]?.init?.body)
+    expect(sent).toContain("QUJD")
+    expect(sent).not.toContain(KEY)
+    expect(messages.join("\n")).not.toContain("QUJD")
+    expect(messages.join("\n")).not.toContain(KEY)
   })
 })
 
@@ -182,5 +229,88 @@ describe("geminiGenerate: lỗi", () => {
 
   test("chưa xong mà không có id để hỏi lại → báo định dạng lạ", async () => {
     expect(await messageOf([json({ status: "in_progress" })])).toContain("Google Gemini")
+  })
+})
+
+describe("geminiCreate: video tham chiếu (Omni)", () => {
+  const omni = { ...DEFAULT_GEN_CONFIG, videoModel: "gemini-omni-1.2-flash" }
+  const image = { id: "image_1", base64: "QUJD", mime: "image/jpeg" as const }
+  const clipA = { id: "video_1", base64: "VklERU8x", mime: "video/mp4" as const, seconds: 2, bytes: 6 }
+  const clipB = { id: "video_2", base64: "VklERU8y", mime: "video/mov" as const, seconds: 1.5, bytes: 6 }
+
+  test("`input`: ảnh, rồi video, rồi lời nhắc (media trước, chữ sau); video là base64 trần kèm mime_type theo danh sách của Gemini API", () => {
+    const built = buildGenRequest(
+      { mode: "video", ratio: "16:9", duration: 5, prompt: "dùng video làm tham chiếu chuyển động", refs: [image], refClips: [clipA, clipB] },
+      omni
+    )
+    expect(geminiCreate(built, "video").input).toEqual([
+      { type: "image", data: "QUJD", mime_type: "image/jpeg" },
+      { type: "video", data: "VklERU8x", mime_type: "video/mp4" },
+      { type: "video", data: "VklERU8y", mime_type: "video/mov" },
+      { type: "text", text: "dùng video làm tham chiếu chuyển động" },
+    ])
+  })
+
+  test("có video tham chiếu thì đặt generation_config.video_config.task = reference_to_video; chỉ ảnh hoặc không có gì thì không có generation_config", () => {
+    const withClip = buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refClips: [clipA] }, omni)
+    expect(GEMINI_VIDEO_REF_TASK).toBe("reference_to_video")
+    expect(geminiCreate(withClip, "video").generation_config).toEqual({ video_config: { task: "reference_to_video" } })
+    const onlyImage = buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: [image] }, omni)
+    expect("generation_config" in geminiCreate(onlyImage, "video")).toBe(false)
+    expect("generation_config" in geminiCreate(video(), "video")).toBe(false)
+  })
+
+  test("response_format không đổi khi có video (tỷ lệ, thời lượng dạng chuỗi “5s”)", () => {
+    const built = buildGenRequest({ mode: "video", ratio: "9:16", duration: 5, prompt: "x", refClips: [clipA] }, omni)
+    expect(geminiCreate(built, "video").response_format).toEqual({ type: "video", aspect_ratio: "9:16", duration: "5s" })
+  })
+
+  test("gửi đi: thân yêu cầu chứa video nhưng tiến trình / lỗi không chứa base64 của video, khóa không ở trong thân", async () => {
+    const built = buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refClips: [clipA] }, omni)
+    const { deps, calls } = fakeDeps([json(output("video", "video/mp4"))])
+    const messages: string[] = []
+    await geminiGenerate(built, "video", KEY, { onProgress: (m) => messages.push(m) }, deps)
+    const sent = String(calls[0]?.init?.body)
+    expect(sent).toContain("VklERU8x")
+    expect(sent).toContain("reference_to_video")
+    expect(sent).not.toContain(KEY)
+    expect(messages.join("\n")).not.toContain("VklERU8x")
+  })
+})
+
+describe("geminiGenerate: dừng", () => {
+  test("đã dừng trước khi gửi → chưa gọi mạng, submitted = false", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const { deps, calls } = fakeDeps([json(output("video", "video/mp4"))])
+    const error = await geminiGenerate(video(), "video", KEY, { signal: controller.signal }, deps).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(CancelledError)
+    expect((error as CancelledError).submitted).toBe(false)
+    expect((error as CancelledError).provider).toBe("gemini")
+    expect(calls).toHaveLength(0)
+  })
+
+  test("bấm dừng lúc đang chờ interaction chưa xong → CancelledError mang mã interaction; không hỏi thêm", async () => {
+    const controller = new AbortController()
+    const base = fakeDeps([json({ id: "v1_abc", status: "in_progress" }), json(output("video", "video/mp4"))])
+    const deps: GenDeps = {
+      ...base.deps,
+      sleep: (_ms, signal) => {
+        controller.abort()
+        return signal?.aborted ? Promise.reject(new CancelledError()) : Promise.resolve()
+      },
+    }
+    const error = await geminiGenerate(video(), "video", KEY, { signal: controller.signal }, deps).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(CancelledError)
+    expect((error as CancelledError).taskId).toBe("v1_abc")
+    expect((error as CancelledError).submitted).toBe(true)
+    expect(base.calls).toHaveLength(1)
+  })
+
+  test("signal được truyền cho lệnh gửi", async () => {
+    const controller = new AbortController()
+    const { deps, calls } = fakeDeps([json(output("video", "video/mp4"))])
+    await geminiGenerate(video(), "video", KEY, { signal: controller.signal }, deps)
+    expect(calls[0]?.init?.signal).toBe(controller.signal)
   })
 })

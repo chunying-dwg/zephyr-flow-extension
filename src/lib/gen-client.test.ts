@@ -1,15 +1,21 @@
 import { describe, expect, test } from "bun:test"
 import { t } from "../i18n"
 import {
+  CancelledError,
   GenError,
   MAX_RESULT_BYTES,
   bytesToDataUrl,
   clip,
+  defaultDeps,
   detailOf,
   download,
   httpError,
+  isCancelled,
   redact,
+  send,
   sniffMime,
+  throwIfCancelled,
+  withSignal,
   type GenDeps,
 } from "./gen-client"
 
@@ -129,5 +135,70 @@ describe("download", () => {
       new Response(MP4, { headers: { "Content-Type": "video/mp4", "Content-Length": String(MAX_RESULT_BYTES + 1) } })
     )
     await expect(download(deps, "kling", "https://cdn.example.com/x", "video", KEY)).rejects.toThrow(t("gen.tooLarge"))
+  })
+})
+
+describe("dừng (AbortSignal)", () => {
+  test("throwIfCancelled: chỉ ném khi tín hiệu đã báo dừng; không có tín hiệu thì không làm gì", () => {
+    expect(() => throwIfCancelled(undefined)).not.toThrow()
+    expect(() => throwIfCancelled(new AbortController().signal)).not.toThrow()
+    const stopped = new AbortController()
+    stopped.abort()
+    expect(() => throwIfCancelled(stopped.signal)).toThrow(CancelledError)
+    expect(isCancelled(new CancelledError())).toBe(true)
+    expect(isCancelled(new GenError("x"))).toBe(false)
+  })
+
+  test("withSignal: không có tín hiệu thì không đặt khóa signal (exactOptionalPropertyTypes), có thì đặt", () => {
+    expect("signal" in withSignal({ method: "GET" }, undefined)).toBe(false)
+    const controller = new AbortController()
+    expect(withSignal({ method: "GET" }, controller.signal).signal).toBe(controller.signal)
+  })
+
+  test("sleep: bấm dừng thì đánh thức NGAY (không chờ hết giờ) và ném CancelledError; đã dừng sẵn thì ném luôn", async () => {
+    const controller = new AbortController()
+    const started = Date.now()
+    const waiting = defaultDeps.sleep(60_000, controller.signal)
+    controller.abort()
+    await expect(waiting).rejects.toBeInstanceOf(CancelledError)
+    expect(Date.now() - started).toBeLessThan(1000)
+    await expect(defaultDeps.sleep(60_000, controller.signal)).rejects.toBeInstanceOf(CancelledError)
+  })
+
+  test("sleep: không dừng thì chờ đủ rồi trả về như cũ", async () => {
+    await expect(defaultDeps.sleep(5, new AbortController().signal)).resolves.toBeUndefined()
+    await expect(defaultDeps.sleep(5)).resolves.toBeUndefined()
+  })
+
+  test("send: fetch bị ngắt vì bấm dừng → CancelledError, KHÔNG phải lỗi mạng", async () => {
+    const controller = new AbortController()
+    const deps: GenDeps = {
+      fetch: () => {
+        controller.abort()
+        return Promise.reject(new DOMException("The operation was aborted.", "AbortError"))
+      },
+      sleep: () => Promise.resolve(),
+      now: () => 0,
+    }
+    await expect(send(deps, "kling", "https://x.test/a", { signal: controller.signal }, KEY)).rejects.toBeInstanceOf(CancelledError)
+    // Không bấm dừng mà fetch hỏng thì vẫn là lỗi mạng như trước.
+    const broken: GenDeps = { ...deps, fetch: () => Promise.reject(new TypeError("Failed to fetch")) }
+    await expect(send(broken, "kling", "https://x.test/a", {}, KEY)).rejects.toBeInstanceOf(GenError)
+  })
+
+  test("download: truyền signal cho fetch; bị ngắt vì bấm dừng → CancelledError", async () => {
+    const controller = new AbortController()
+    const seen: (AbortSignal | null | undefined)[] = []
+    const deps: GenDeps = {
+      fetch: (_url, init) => {
+        seen.push(init?.signal)
+        controller.abort()
+        return Promise.reject(new DOMException("aborted", "AbortError"))
+      },
+      sleep: () => Promise.resolve(),
+      now: () => 0,
+    }
+    await expect(download(deps, "kling", "https://cdn.example.com/out", "video", KEY, controller.signal)).rejects.toBeInstanceOf(CancelledError)
+    expect(seen[0]).toBe(controller.signal)
   })
 })

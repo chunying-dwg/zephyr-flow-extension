@@ -5,8 +5,8 @@ import { FIT_WIDTH, FIT_WIDTH_BY_ICON, fitWidthOf, Icon, TIGHT_BOX, type IconNam
 
 // Các icon nằm trong nút của thanh công cụ (trái + phải): phải có khung sát nét vẽ để vẽ cùng bề rộng.
 const TOOLBAR_ICONS: readonly IconName[] = [
-  "plus", "pointer", "hand", "play", "undo", "redo", "arrange", "key",
-  "newFile", "open", "save", "saveAs", "reset", "globe", "sun", "moon",
+  "plus", "pointer", "hand", "play", "stop", "undo", "redo", "arrange", "key",
+  "newFile", "open", "save", "saveAs", "history", "reset", "globe", "sun", "moon",
 ]
 
 describe("Icon fit (bề rộng bằng nhau)", () => {

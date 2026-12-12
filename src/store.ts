@@ -14,6 +14,8 @@ import {
 import { create } from "zustand"
 import { arrange } from "./graph/arrange"
 import { newId, nodeWidth } from "./graph/defs"
+import type { Placed } from "./graph/clipboard"
+import { withDisabled } from "./graph/disabled"
 import {
   createHistory,
   currentEntry,
@@ -25,6 +27,7 @@ import {
 import { ESTIMATED_HEIGHT } from "./graph/layout"
 import { canConnect, edgeKind, type ConnectResult } from "./graph/rules"
 import { t, useLang, type Lang } from "./i18n"
+import { videoUrlLabel } from "./lib/ref-videos"
 import {
   decorateEdges,
   sanitizeSnapshot,
@@ -39,6 +42,7 @@ import {
   type AppNode,
   type DataOf,
   type MediaKind,
+  type MediaNodeData,
   type NodeKind,
   type ProjectDefaults,
 } from "./types"
@@ -76,13 +80,24 @@ type WorkflowState = {
   removeNodes: (ids: string[]) => void
   updateNodeData: <K extends NodeKind>(id: string, kind: K, patch: Partial<DataOf[K]>) => void
   attachMedia: (id: string, media: { dataUrl: string; kind: MediaKind; name: string }) => void
+  /** Gắn video tham chiếu bằng URL công khai (đã qua `parseRefVideoUrl`) vào node Ảnh/Video, thay nội dung cũ. */
+  attachVideoUrl: (id: string, url: string) => void
+  /** Xóa nội dung node Ảnh/Video (ảnh, video hoặc URL) về trạng thái trống. */
+  clearMedia: (id: string) => void
   /** Lưu ảnh/video vừa sinh vào node Tạo ảnh/video (thay kết quả cũ nếu có). */
   attachResult: (id: string, result: { dataUrl: string; kind: MediaKind }) => void
   selectAll: () => void
   /** Chọn đúng các node này (bỏ chọn mọi thứ khác). */
   selectOnly: (ids: string[]) => void
+  /** Tắt (`true`) / bật (`false`) các node này; ghi một mốc undo. Trả về số node thực sự đổi trạng thái. */
+  setNodesDisabled: (ids: string[], disabled: boolean) => number
   /** Nhân bản node (kèm dây nối giữa chính chúng). Trả về id các node mới, đã được chọn. */
   cloneNodes: (ids: string[]) => string[]
+  /**
+   * Đặt nhóm node đã dán (id mới, xem `materialize`) vào dự án: bỏ chọn cái cũ, chọn nhóm mới, thêm ảnh/video chưa có; ghi một mốc undo.
+   * Trả về id các node mới.
+   */
+  pasteNodes: (placed: Placed) => string[]
   /** Xếp lại toàn bộ node theo chiều dây nối. Trả về true nếu có node đổi chỗ. */
   arrangeNodes: () => boolean
   commit: () => void
@@ -114,6 +129,18 @@ function mergeData<K extends NodeKind>(node: AppNode, patch: Partial<DataOf[K]>)
   // Ép kiểu có chủ đích: caller đã kiểm tra `node.type === kind` và `patch` cùng kiểu với data
   // của kind đó; TypeScript không tự suy ra được mối liên hệ giữa hai điều này qua union.
   return { ...node, data: { ...node.data, ...patch } } as AppNode
+}
+
+/** Thay hẳn `data` của một node Ảnh/Video (khác `updateNodeData`: không gộp, nên bỏ được trường cũ như `url`). */
+function replaceMediaData(
+  set: (fn: (s: WorkflowState) => Partial<WorkflowState>) => void,
+  id: string,
+  data: MediaNodeData
+): void {
+  set((s) => ({
+    nodes: s.nodes.map((n) => (n.id === id && n.type === "media" ? { ...n, data } : n)),
+    session: markDirty(s.session),
+  }))
 }
 
 function markDirty(session: Session): Session {
@@ -189,7 +216,18 @@ export const useWorkflow = create<WorkflowState>()((set, get) => ({
   attachMedia: (id, media) => {
     const assetId = newId("a")
     set((s) => ({ assets: { ...s.assets, [assetId]: media.dataUrl }, assetsRev: s.assetsRev + 1 }))
-    get().updateNodeData(id, "media", { assetId, kind: media.kind, name: media.name, addedAt: Date.now() })
+    // Thay cả `data` (không gộp): đổi sang file thì URL cũ phải mất, nếu không node mang cả hai.
+    replaceMediaData(set, id, { assetId, kind: media.kind, name: media.name, addedAt: Date.now() })
+    get().commit()
+  },
+
+  attachVideoUrl: (id, url) => {
+    replaceMediaData(set, id, { assetId: null, kind: "video", name: videoUrlLabel(url), url, addedAt: Date.now() })
+    get().commit()
+  },
+
+  clearMedia: (id) => {
+    replaceMediaData(set, id, { assetId: null, kind: null, name: "" })
     get().commit()
   },
 
@@ -208,6 +246,21 @@ export const useWorkflow = create<WorkflowState>()((set, get) => ({
       nodes: s.nodes.map((n) => ((n.selected ?? false) === keep.has(n.id) ? n : { ...n, selected: keep.has(n.id) })),
       edges: s.edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
     }))
+  },
+
+  setNodesDisabled: (ids, disabled) => {
+    const picked = new Set(ids)
+    let changed = 0
+    const nodes = get().nodes.map((n) => {
+      if (!picked.has(n.id)) return n
+      const next = withDisabled(n, disabled)
+      if (next !== n) changed += 1
+      return next
+    })
+    if (changed === 0) return 0
+    set({ nodes })
+    get().commit()
+    return changed
   },
 
   cloneNodes: (ids) => {
@@ -235,6 +288,21 @@ export const useWorkflow = create<WorkflowState>()((set, get) => ({
         ...s.edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
         ...decorateEdges(copies, innerEdges),
       ],
+    }))
+    get().commit()
+    return copies.map((n) => n.id)
+  },
+
+  pasteNodes: ({ nodes: copies, edges: innerEdges, assets: added }) => {
+    if (copies.length === 0) return []
+    const hasNew = Object.keys(added).length > 0
+    set((s) => ({
+      nodes: [...s.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), ...copies],
+      edges: [
+        ...s.edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
+        ...decorateEdges(copies, innerEdges),
+      ],
+      ...(hasNew ? { assets: { ...s.assets, ...added }, assetsRev: s.assetsRev + 1 } : {}),
     }))
     get().commit()
     return copies.map((n) => n.id)

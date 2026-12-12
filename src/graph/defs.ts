@@ -27,6 +27,11 @@ export function nodeWidth(kind: NodeKind): number {
   return NODE_DEFS[kind].compact ? COMPACT_SIZE : NODE_WIDTH
 }
 
+/** Góc trên-trái của node mới khi thả / chọn "thêm node" tại điểm `origin` (toạ độ canvas): căn giữa theo chiều ngang, tiêu đề nằm dưới con trỏ. */
+export function spotUnderPointer(kind: NodeKind, origin: { x: number; y: number }): { x: number; y: number } {
+  return { x: origin.x - nodeWidth(kind) / 2, y: origin.y - 24 }
+}
+
 /** Chiều cao tối thiểu khi kéo: nhỏ hơn nữa thì nội dung bị cắt. Gần bằng chiều cao tự nhiên của node. */
 export const NODE_MIN_HEIGHT: Record<NodeKind, number> = {
   media: 140,

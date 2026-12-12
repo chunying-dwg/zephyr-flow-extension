@@ -9,11 +9,21 @@
 //    từ chối: lỗi đó hiện nguyên văn lời máy chủ.
 //  - Nếu phản hồi chưa `completed` (`in_progress`) thì hỏi lại `GET /v1beta/interactions/{id}` cho tới khi xong.
 //  - Ảnh: tài liệu ghi kèm header `Api-Revision: 2026-05-20` trong mọi ví dụ REST của ảnh (không có trong ví dụ video), nên chỉ gửi cho ảnh.
+//  - Ảnh tham chiếu: `input` thành mảng khối phẳng `[{type:"image", data (base64 TRẦN), mime_type}, …, {type:"text", text}]` (ảnh trước, lời nhắc sau, đúng thứ tự
+//    các ví dụ ảnh nhiều đầu vào của Nano Banana và của Omni). Chỉ có lời nhắc thì `input` vẫn là chuỗi như trước. Gemini KHÔNG có cú pháp `@tên`: tài liệu dặn
+//    mô tả vai trò từng ảnh bằng lời theo vị trí ("ảnh đầu tiên", "ảnh thứ hai"), nên thứ tự gửi = thứ tự nối dây. Lời nhắc của người dùng giữ nguyên, không tự sửa.
+//    Tối đa: Nano Banana 14 ảnh (Pro: 6 vật thể + 5 nhân vật + 3 phong cách; còn lại: 10 vật thể + 4 nhân vật), Omni 6 ảnh.
+//  - Video tham chiếu (CHỈ Omni, chỉ khi tạo video mới): khối `{type:"video", data (base64 TRẦN), mime_type}` đặt giữa các khối ảnh và khối chữ (mọi ví dụ của tài liệu đều để media
+//    trước, chữ sau). Tài liệu KHÔNG có ví dụ nào về video tham chiếu khi tạo video mới (chỉ có sửa / kéo dài video), và nói rõ video kèm lời nhắc có thể bị hiểu là sửa / kéo dài,
+//    nên khi có video tham chiếu thì đặt `generation_config.video_config.task = "reference_to_video"` (giá trị tài liệu liệt kê, mô tả là "tạo video từ media tham chiếu").
+//    Tài liệu khuyên thử không đặt `task` trước; ở đây đặt vì không thể thử thật mà không tốn tiền, và hiểu nhầm thành "sửa video" còn tệ hơn. Ảnh đơn thuần không đặt `task`.
+//    Video tối đa 3 giây mỗi cái, 3 video nếu video đầu ra 3–10 giây (1 video nếu 11–15 giây): kiểm trước ở gen-models.ts / ref-clips.ts.
 //  - Khóa chỉ đi trong header của lệnh gọi tới generativelanguage.googleapis.com; không bao giờ vào URL, thông báo lỗi hay nhật ký.
 
 import { t } from "../i18n"
 import { isRecord, type MediaKind } from "../types"
 import {
+  CancelledError,
   GenError,
   MAX_POLL_FAILURES,
   MAX_RESULT_BYTES,
@@ -22,8 +32,11 @@ import {
   clip,
   defaultDeps,
   httpError,
+  isCancelled,
   redact,
   send,
+  throwIfCancelled,
+  withSignal,
   type GenDeps,
   type GenHooks,
   type GenResult,
@@ -32,6 +45,8 @@ import type { GenRequest } from "./gen-models"
 import { providerLabel } from "./providers"
 
 export const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+/** Chế độ tạo khi có video tham chiếu (`generation_config.video_config.task`); xem chú thích đầu file. */
+export const GEMINI_VIDEO_REF_TASK = "reference_to_video"
 export const GEMINI_IMAGE_REVISION = "2026-05-20"
 const PROVIDER = "gemini" as const
 const NAME = providerLabel(PROVIDER)
@@ -52,7 +67,22 @@ export function geminiCreate(request: GenRequest, kind: MediaKind): Record<strin
   } else if (typeof body.resolution === "string") {
     format.image_size = body.resolution
   }
-  return { model: spec.id, input: body.promptText, response_format: format }
+  const payload: Record<string, unknown> = { model: spec.id, input: geminiInput(request), response_format: format }
+  if (kind === "video" && request.refClips.length > 0) {
+    payload.generation_config = { video_config: { task: GEMINI_VIDEO_REF_TASK } }
+  }
+  return payload
+}
+
+/** `input` của lệnh tạo: chuỗi lời nhắc, hoặc (có tham chiếu) mảng khối ảnh, rồi khối video, rồi khối chữ. Dữ liệu ảnh / video chỉ nằm trong thân yêu cầu, không ở đâu khác. */
+function geminiInput(request: GenRequest): string | Record<string, unknown>[] {
+  const prompt = String(request.body.promptText)
+  if (request.refs.length === 0 && request.refClips.length === 0) return prompt
+  return [
+    ...request.refs.map((ref) => ({ type: "image", data: ref.base64, mime_type: ref.mime })),
+    ...request.refClips.map((clip) => ({ type: "video", data: clip.base64, mime_type: clip.mime })),
+    { type: "text", text: prompt },
+  ]
 }
 
 type Interaction = {
@@ -103,7 +133,10 @@ function toDataUrl(media: NonNullable<Interaction["media"]>, kind: MediaKind): s
   return `data:${media.mime};base64,${media.data}`
 }
 
-/** Chạy trọn một lượt: gửi yêu cầu → (hỏi lại nếu chưa xong) → đọc media trong phản hồi. Ném `GenError` đã dịch, không bao giờ chứa khóa. */
+/**
+ * Chạy trọn một lượt: gửi yêu cầu → (hỏi lại nếu chưa xong) → đọc media trong phản hồi. Ném `GenError` đã dịch, không bao giờ chứa khóa.
+ * Bấm Dừng (`hooks.signal`) thì ném `CancelledError`: yêu cầu đã gửi đi có thể vẫn được Gemini xử lý và tính phí.
+ */
 export async function geminiGenerate(
   request: GenRequest,
   kind: MediaKind,
@@ -111,14 +144,35 @@ export async function geminiGenerate(
   hooks: GenHooks = {},
   deps: GenDeps = defaultDeps
 ): Promise<GenResult> {
+  const state = { taskId: "", submitted: false }
+  try {
+    return await runInteraction(request, kind, apiKey, hooks, deps, state)
+  } catch (error) {
+    // Đã bấm Dừng thì mọi lỗi sinh ra lúc đó (kể cả đọc thân phản hồi bị ngắt giữa chừng) đều là hệ quả của việc dừng, không phải lỗi thật.
+    if (!isCancelled(error) && hooks.signal?.aborted !== true) throw error
+    throw new CancelledError({ provider: PROVIDER, ...(state.taskId ? { taskId: state.taskId } : {}), submitted: state.submitted })
+  }
+}
+
+async function runInteraction(
+  request: GenRequest,
+  kind: MediaKind,
+  apiKey: string,
+  hooks: GenHooks,
+  deps: GenDeps,
+  state: { taskId: string; submitted: boolean }
+): Promise<GenResult> {
   const report = hooks.onProgress ?? (() => undefined)
+  const { signal } = hooks
   report(t("gen.sent", { provider: NAME, model: request.spec.label }), { model: request.spec.id })
 
+  throwIfCancelled(signal)
+  state.submitted = true // từ lúc gọi fetch, yêu cầu có thể đã tới Gemini dù ta dừng ngay sau đó
   const created = await send(
     deps,
     PROVIDER,
     `${GEMINI_BASE}/interactions`,
-    { method: "POST", headers: headers(apiKey, kind), body: JSON.stringify(geminiCreate(request, kind)) },
+    withSignal({ method: "POST", headers: headers(apiKey, kind), body: JSON.stringify(geminiCreate(request, kind)) }, signal),
     apiKey
   )
   if (!created.ok) throw httpError(PROVIDER, created.status, await created.text().catch(() => ""), apiKey)
@@ -138,6 +192,8 @@ export async function geminiGenerate(
     // Chưa xong: hỏi lại chính interaction này.
     const id = current.id
     if (!id) throw new GenError(t("gen.badResponse", { provider: NAME }))
+    state.taskId = id
+    throwIfCancelled(signal)
     if (deps.now() - started > MAX_WAIT_MS) {
       throw new GenError(t("gen.timeout", { minutes: Math.round(MAX_WAIT_MS / 60_000), id, provider: NAME }))
     }
@@ -145,13 +201,13 @@ export async function geminiGenerate(
       waiting = true
       report(t("gen.status.running"))
     }
-    await deps.sleep(POLL_MS)
+    await deps.sleep(POLL_MS, signal)
     try {
       const polled = await send(
         deps,
         PROVIDER,
         `${GEMINI_BASE}/interactions/${encodeURIComponent(id)}`,
-        { headers: headers(apiKey, kind) },
+        withSignal({ headers: headers(apiKey, kind) }, signal),
         apiKey
       )
       if (!polled.ok) throw httpError(PROVIDER, polled.status, await polled.text().catch(() => ""), apiKey)

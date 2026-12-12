@@ -6,6 +6,7 @@ import {
   describeRefImages,
   refImageId,
   refImageProblem,
+  refsTotalBytes,
   splitDataUrl,
   unmentionedRefs,
 } from "./ref-images"
@@ -79,5 +80,13 @@ describe("describeRefImages", () => {
       "@image_1 (mèo.png), @image_2 (kết quả đã sinh)"
     )
     expect(describeRefImages([], "x")).toBe("")
+  })
+})
+
+describe("refsTotalBytes", () => {
+  test("cộng số byte đã giải mã của từng ảnh; không có ảnh = 0", () => {
+    expect(refsTotalBytes([])).toBe(0)
+    // "AAAA" = 3 byte, "AAA=" = 2 byte.
+    expect(refsTotalBytes([{ base64: "AAAA" }, { base64: "AAA=" }])).toBe(5)
   })
 })

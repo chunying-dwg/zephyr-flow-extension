@@ -30,22 +30,22 @@ describe("khung và thời lượng đặt riêng từng Agent", () => {
     const nodes = useWorkflow.getState().nodes
     expect(nodes.find((n) => n.id === a.id)?.data).toEqual({ ratio: "16:9", duration: 5 })
     expect(nodes.find((n) => n.id === b.id)?.data).toEqual(DEFAULT_AGENT_DATA)
-    expect(DEFAULT_AGENT_DATA).toEqual({ ratio: "3:4", duration: 10 })
+    expect(DEFAULT_AGENT_DATA).toEqual({ ratio: "9:16", duration: 10 })
   })
 
   test("đổi khung là một bước undo / redo (Ctrl+Z trả khung cũ về)", () => {
     const a = useWorkflow.getState().addNode("agent", at)
-    useWorkflow.getState().updateNodeData(a.id, "agent", { ratio: "9:16" })
+    useWorkflow.getState().updateNodeData(a.id, "agent", { ratio: "16:9" })
     useWorkflow.getState().commit()
     const ratio = () => {
       const node = useWorkflow.getState().nodes.find((n) => n.id === a.id)
       return node?.type === "agent" ? node.data.ratio : undefined
     }
-    expect(ratio()).toBe("9:16")
+    expect(ratio()).toBe("16:9")
     useWorkflow.getState().undo()
     expect(ratio()).toBe(DEFAULT_AGENT_DATA.ratio)
     useWorkflow.getState().redo()
-    expect(ratio()).toBe("9:16")
+    expect(ratio()).toBe("16:9")
   })
 
   test("khung và thời lượng nằm trong bản để lưu cùng node Agent, không nằm ở mặc định của dự án", () => {

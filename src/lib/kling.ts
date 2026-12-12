@@ -9,13 +9,16 @@
 //  - Ảnh tham chiếu (`refer_image`, đọc 2026-12-12): video đi qua `POST /omni-video/<model>` (KHÔNG phải /text-to-video) với mảng `contents`
 //    [{type:"prompt",text}, {type:"refer_image",url:<base64 trần>,id:"image_1"}…] + `settings` như text-to-video; ảnh đi cùng `/image-generation/<model>`
 //    (mảng `contents` có sẵn). Tạo tác vụ và hỏi trạng thái dùng chung `data.id` và `GET /tasks`, nên phần sau không đổi. Không có ảnh thì vẫn đi
-//    đường text-to-video như trước. Video tham chiếu chỉ nhận qua URL công khai nên không gửi.
+//    đường text-to-video như trước.
+//  - Video tham chiếu (`feature_video`, đọc 2026-12-12): cũng đi qua `/omni-video/<model>`, chỉ nhận URL công khai (`url`, không có Base64) kèm `id`
+//    (`video_1`…, lời nhắc gọi bằng `@video_1`); đặt SAU các ảnh trong `contents`. Có video đầu vào thì Kling tính phí theo tổng thời lượng vào + ra.
 //  - Khóa chỉ đi trong header `Authorization` của các lệnh gọi tới máy chủ Kling; không bao giờ vào URL, thông báo lỗi hay nhật ký.
 //    Ảnh tham chiếu (base64) cũng chỉ đi trong thân lệnh tạo tác vụ, không vào nhật ký.
 
 import { t } from "../i18n"
 import { isRecord, type MediaKind } from "../types"
 import {
+  CancelledError,
   GenError,
   MAX_POLL_FAILURES,
   MAX_WAIT_MS,
@@ -25,8 +28,11 @@ import {
   detailOf,
   download,
   httpError,
+  isCancelled,
   redact,
   send,
+  throwIfCancelled,
+  withSignal,
   type GenDeps,
   type GenHooks,
   type GenResult,
@@ -44,16 +50,17 @@ function authHeaders(apiKey: string): Record<string, string> {
 
 /** Đường dẫn và thân JSON của lệnh tạo tác vụ, đổi từ yêu cầu trung lập sang schema của Kling. */
 export function klingCreate(request: GenRequest, kind: MediaKind): { path: string; body: Record<string, unknown> } {
-  const { spec, body, refs } = request
+  const { spec, body, refs, refVideos } = request
   const settings: Record<string, unknown> = { aspect_ratio: body.ratio }
   if (typeof body.resolution === "string") settings.resolution = body.resolution
   const contents = [
     { type: "prompt", text: body.promptText },
     ...refs.map((ref) => ({ type: "refer_image", url: ref.base64, id: ref.id })),
+    ...refVideos.map((video) => ({ type: "feature_video", url: video.url, id: video.id })),
   ]
   if (kind === "video") {
     if (typeof body.duration === "number") settings.duration = body.duration
-    if (refs.length > 0) return { path: `/omni-video/${spec.id}`, body: { contents, settings } }
+    if (refs.length > 0 || refVideos.length > 0) return { path: `/omni-video/${spec.id}`, body: { contents, settings } }
     return { path: `/text-to-video/${spec.id}`, body: { prompt: body.promptText, settings } }
   }
   return { path: `/image-generation/${spec.id}`, body: { contents, settings } }
@@ -113,7 +120,10 @@ function parseTask(data: unknown, taskId: string): Task {
   }
 }
 
-/** Chạy trọn một lượt: tạo tác vụ → chờ xong → tải kết quả. Ném `GenError` với thông báo đã dịch, không bao giờ chứa khóa. */
+/**
+ * Chạy trọn một lượt: tạo tác vụ → chờ xong → tải kết quả. Ném `GenError` với thông báo đã dịch, không bao giờ chứa khóa.
+ * Bấm Dừng (`hooks.signal`) thì ném `CancelledError` kèm mã tác vụ nếu đã có: Kling KHÔNG bị báo hủy (không dùng lệnh hủy nào), nên tác vụ có thể vẫn chạy ở phía họ.
+ */
 export async function klingGenerate(
   request: GenRequest,
   kind: MediaKind,
@@ -121,31 +131,54 @@ export async function klingGenerate(
   hooks: GenHooks = {},
   deps: GenDeps = defaultDeps
 ): Promise<GenResult> {
+  const state = { taskId: "", submitted: false }
+  try {
+    return await runTask(request, kind, apiKey, hooks, deps, state)
+  } catch (error) {
+    // Đã bấm Dừng thì mọi lỗi sinh ra lúc đó (kể cả đọc thân phản hồi bị ngắt giữa chừng) đều là hệ quả của việc dừng, không phải lỗi thật.
+    if (!isCancelled(error) && hooks.signal?.aborted !== true) throw error
+    throw new CancelledError({ provider: PROVIDER, ...(state.taskId ? { taskId: state.taskId } : {}), submitted: state.submitted })
+  }
+}
+
+async function runTask(
+  request: GenRequest,
+  kind: MediaKind,
+  apiKey: string,
+  hooks: GenHooks,
+  deps: GenDeps,
+  state: { taskId: string; submitted: boolean }
+): Promise<GenResult> {
   const report = hooks.onProgress ?? (() => undefined)
+  const { signal } = hooks
   const { path, body } = klingCreate(request, kind)
 
+  throwIfCancelled(signal)
+  state.submitted = true // từ lúc gọi fetch, yêu cầu có thể đã tới Kling dù ta dừng ngay sau đó
   const created = await send(
     deps,
     PROVIDER,
     `${KLING_BASE}${path}`,
-    { method: "POST", headers: authHeaders(apiKey), body: JSON.stringify(body) },
+    withSignal({ method: "POST", headers: authHeaders(apiKey), body: JSON.stringify(body) }, signal),
     apiKey
   )
   const createdData = await readEnvelope(created, apiKey)
   const taskId = isRecord(createdData) && typeof createdData.id === "string" ? createdData.id : ""
   if (!taskId) throw new GenError(t("gen.badResponse", { provider: NAME }))
+  state.taskId = taskId
   report(t("gen.sent", { provider: NAME, model: request.spec.label }), { taskId, model: request.spec.id })
 
   const started = deps.now()
   let lastLine = ""
   let failures = 0
   for (;;) {
+    throwIfCancelled(signal)
     if (deps.now() - started > MAX_WAIT_MS) {
       throw new GenError(
         t("gen.timeout", { minutes: Math.round(MAX_WAIT_MS / 60_000), id: taskId, provider: NAME })
       )
     }
-    await deps.sleep(POLL_MS)
+    await deps.sleep(POLL_MS, signal)
 
     let task: Task
     try {
@@ -153,7 +186,7 @@ export async function klingGenerate(
         deps,
         PROVIDER,
         `${KLING_BASE}/tasks?task_ids=${encodeURIComponent(taskId)}`,
-        { headers: authHeaders(apiKey) },
+        withSignal({ headers: authHeaders(apiKey) }, signal),
         apiKey
       )
       task = parseTask(await readEnvelope(polled, apiKey), taskId)
@@ -168,7 +201,7 @@ export async function klingGenerate(
       const output = task.outputs.find((o) => o.type === kind)
       if (!output) throw new GenError(t("gen.badResponse", { provider: NAME }))
       report(t("gen.downloading"))
-      return { dataUrl: await download(deps, PROVIDER, output.url, kind, apiKey) }
+      return { dataUrl: await download(deps, PROVIDER, output.url, kind, apiKey, signal) }
     }
     if (task.status === "failed") {
       throw new GenError(t("kling.fail", { detail: task.message ? clip(redact(task.message, apiKey)) : "-" }))

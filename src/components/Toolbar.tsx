@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type DragEvent } from "react"
 import { NODE_DEFS } from "../graph/defs"
 import { canRedo, canUndo } from "../graph/history"
 import { useT, type MsgKey } from "../i18n"
+import { cancelAllRuns } from "../lib/run-engine"
+import { useRuns } from "../lib/runs"
 import { useWorkflow } from "../store"
 import { NODE_KINDS, NODE_MIME, type NodeKind } from "../types"
 import { Icon, type IconName } from "../ui/icons"
@@ -39,6 +41,8 @@ export function Toolbar({
   const wrapRef = useRef<HTMLDivElement>(null)
   const undoable = useWorkflow((s) => canUndo(s.history))
   const redoable = useWorkflow((s) => canRedo(s.history))
+  // Đang có node chạy thì nút Chạy dự án thành Dừng tất cả. Selector trả về boolean nguyên thủy nên không render lặp.
+  const running = useRuns((s) => Object.values(s.statuses).includes("running"))
   const undo = useWorkflow((s) => s.undo)
   const redo = useWorkflow((s) => s.redo)
 
@@ -91,15 +95,27 @@ export function Toolbar({
             <Icon name={item.icon} fit />
           </button>
         ))}
-        <button
-          type="button"
-          className="tool tool--run"
-          title={t("toolbar.run")}
-          aria-label={t("toolbar.run")}
-          onClick={onRun}
-        >
-          <Icon name="play" fit />
-        </button>
+        {running ? (
+          <button
+            type="button"
+            className="tool tool--stop"
+            title={t("toolbar.stop")}
+            aria-label={t("toolbar.stop")}
+            onClick={() => cancelAllRuns()}
+          >
+            <Icon name="stop" fit />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="tool tool--run"
+            title={t("toolbar.run")}
+            aria-label={t("toolbar.run")}
+            onClick={onRun}
+          >
+            <Icon name="play" fit />
+          </button>
+        )}
         <span className="tool-sep" role="separator" />
         <button
           type="button"

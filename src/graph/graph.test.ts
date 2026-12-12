@@ -349,6 +349,34 @@ describe("snapshot", () => {
     expect(read(Number.NaN)).not.toHaveProperty("addedAt")
   })
 
+  test("sanitize giữ URL video tham chiếu hợp lệ; URL hỏng / sai scheme / có user:pass / node không phải video thì bỏ `url`", () => {
+    const read = (kind: string, url: unknown) =>
+      sanitizeSnapshot({
+        nodes: [{ id: "m", type: "media", position: at, data: { assetId: null, kind, name: "host/a.mp4", url } }],
+        edges: [],
+      }).nodes[0]?.data
+    const good = "https://cdn.example.com/a.mp4?X-Amz-Signature=abc"
+    expect(read("video", good)).toMatchObject({ assetId: null, kind: "video", url: good })
+    expect(read("video", "javascript:alert(1)")).not.toHaveProperty("url")
+    expect(read("video", "file:///tmp/a.mp4")).not.toHaveProperty("url")
+    expect(read("video", "https://u:p@example.com/a.mp4")).not.toHaveProperty("url")
+    expect(read("video", "không phải url")).not.toHaveProperty("url")
+    expect(read("video", 123)).not.toHaveProperty("url")
+    expect(read("image", good)).not.toHaveProperty("url")
+  })
+
+  test("URL video tham chiếu đi qua toSnapshot → JSON → sanitize còn nguyên", () => {
+    const url = "https://cdn.example.com/a.mp4?sig=1"
+    const node: AppNode = {
+      id: "m",
+      type: "media",
+      position: at,
+      data: { assetId: null, kind: "video", name: "cdn.example.com/a.mp4", url },
+    }
+    const saved = JSON.parse(JSON.stringify(toSnapshot([node], [])))
+    expect(sanitizeSnapshot(saved).nodes[0]?.data).toEqual({ assetId: null, kind: "video", name: "cdn.example.com/a.mp4", url })
+  })
+
   test("mặc định của dự án (định dạng) được lưu và đọc lại", () => {
     const withDefaults = toSnapshot([], [], { mode: "video" })
     expect(withDefaults.defaults).toEqual({ mode: "video" })

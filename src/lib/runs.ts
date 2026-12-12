@@ -3,7 +3,8 @@
 
 import { create } from "zustand"
 import { lazyLabels } from "../i18n"
-import { isRecord, type AppNode } from "../types"
+import { agentsOf } from "../graph/run-plan"
+import { isRecord, type AppEdge, type AppNode } from "../types"
 
 export type RunStatus = "idle" | "running" | "done" | "error"
 
@@ -46,12 +47,23 @@ export function summarizeProgress(statuses: readonly RunStatus[]): ProjectProgre
   return { status: "idle", done, total }
 }
 
-/** Tiến trình của một danh sách node, theo bảng trạng thái (node chưa có trong bảng = chưa chạy). */
+/**
+ * Tiến trình của một danh sách node, theo bảng trạng thái (node chưa có trong bảng = chưa chạy).
+ * Node đang tắt không chạy nên không tính; node Tạo ảnh/video mà MỌI Agent nối vào nó đều đang tắt cũng không tính (không Agent nào sẽ ra kết quả cho nó,
+ * tính vào thì tiến trình không bao giờ tới "Hoàn thành"). Cần `edges` để biết node nào nối với Agent nào; không truyền thì chỉ loại node tắt.
+ */
 export function progressOf(
   nodes: readonly AppNode[],
-  statuses: Readonly<Record<string, RunStatus>>
+  statuses: Readonly<Record<string, RunStatus>>,
+  edges: readonly AppEdge[] = []
 ): ProjectProgress {
-  return summarizeProgress(nodes.filter(isRunnable).map((n) => statuses[n.id] ?? "idle"))
+  const counted = nodes.filter((n) => {
+    if (!isRunnable(n) || n.data.disabled === true) return false
+    if (n.type !== "generate") return true
+    const feeders = agentsOf(nodes, edges, n.id)
+    return feeders.length === 0 || feeders.some((id) => nodes.find((a) => a.id === id)?.data.disabled !== true)
+  })
+  return summarizeProgress(counted.map((n) => statuses[n.id] ?? "idle"))
 }
 
 /** Phần được lưu cùng dự án: chỉ node còn tồn tại và đã có kết quả (xong / lỗi). Đang chạy lúc lưu = bị ngắt, coi như chưa chạy. */

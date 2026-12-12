@@ -5,10 +5,10 @@ import type { NodeKind } from "../types"
 
 /** Chiều cao ước lượng khi node chưa được đo (node mới chưa kịp render). */
 export const ESTIMATED_HEIGHT: Record<NodeKind, number> = {
-  media: 440,
+  media: 520,
   prompt: 190,
   agent: 132,
-  generate: 300,
+  generate: 520,
 }
 
 export type Rect = { x: number; y: number; width: number; height: number }

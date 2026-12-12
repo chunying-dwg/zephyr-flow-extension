@@ -6,10 +6,15 @@
 //    đúng nghĩa "valid Base64". Nếu Kling từ chối (mã 1201) thì lỗi báo ngay lúc tạo tác vụ, chưa có tác vụ nào nên chưa tốn units.
 //  - Video tham chiếu chỉ nhận qua URL công khai, mà file trong extension là file cục bộ → chưa gửi được.
 //
+// Gemini (Nano Banana / Omni) nhận ảnh theo `input` dạng mảng khối `{type:"image", data, mime_type}`; tài liệu không nêu cạnh tối thiểu hay tỷ lệ cho ảnh tham chiếu
+// nên các giới hạn trên của Kling CHỈ áp khi có node Kling nhận ảnh (`strict`); dung lượng tổng của Gemini kiểm ở gen-models.ts (`maxRefBytes`).
+//
 // Ảnh trong extension được lưu dạng WebP (xem media.ts) mà Kling không nhận WebP: phải đổi sang JPEG (không trong suốt) hoặc PNG (có trong suốt).
+// Dùng chung một bản JPEG/PNG cho cả hai hãng (Gemini nhận cả WebP nhưng một bản chung đỡ phải chuẩn bị hai lần).
 // Phần thuần (kiểm giới hạn, đặt tên, tách data URL) tách riêng để test được; phần giải mã / đổi định dạng cần trình duyệt.
 
 import type { RefItem } from "../graph/run-plan"
+import type { RefMime } from "../types"
 
 export const MAX_REF_IMAGES = 10
 export const MAX_REF_BYTES = 30 * 1024 * 1024
@@ -37,6 +42,11 @@ export function splitDataUrl(dataUrl: string): { mime: string; base64: string } 
 export function base64Bytes(base64: string): number {
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0
   return Math.max(0, Math.floor((base64.length * 3) / 4) - padding)
+}
+
+/** Tổng số byte (đã giải mã) của các ảnh tham chiếu: để kiểm giới hạn dung lượng cả yêu cầu của Gemini. */
+export function refsTotalBytes(refs: readonly { base64: string }[]): number {
+  return refs.reduce((sum, ref) => sum + base64Bytes(ref.base64), 0)
 }
 
 export type RefProblem = "big" | "small" | "ratio"
@@ -71,7 +81,7 @@ export class RefImageError extends Error {
   }
 }
 
-function base64ToBlob(base64: string, mime: string): Blob {
+export function base64ToBlob(base64: string, mime: string): Blob {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
@@ -86,9 +96,13 @@ function hasTransparency(data: Uint8ClampedArray): boolean {
 /**
  * Chuẩn bị một ảnh để gửi: JPEG/PNG sẵn có thì giữ nguyên byte; định dạng khác (WebP do media.ts lưu) thì vẽ lại và mã hóa thành PNG nếu có vùng trong suốt,
  * còn không thì JPEG (nhỏ hơn nhiều: thân yêu cầu chứa base64 của cả 10 ảnh, tài liệu không nêu giới hạn dung lượng thân yêu cầu).
- * Ném `RefImageError` nếu không đọc được hoặc vi phạm giới hạn của Kling. Cần trình duyệt (createImageBitmap + canvas).
+ * Ném `RefImageError` nếu không đọc được, hoặc (khi `strict`, mặc định) vi phạm giới hạn của Kling. `strict = false` khi chỉ có Gemini nhận ảnh:
+ * không kiểm cạnh tối thiểu / tỷ lệ / dung lượng từng ảnh (tài liệu Gemini không nêu; tổng dung lượng kiểm ở `buildGenRequest`). Cần trình duyệt (createImageBitmap + canvas).
  */
-export async function prepareRefImage(dataUrl: string): Promise<{ base64: string; width: number; height: number }> {
+export async function prepareRefImage(
+  dataUrl: string,
+  strict = true
+): Promise<{ base64: string; mime: RefMime; width: number; height: number }> {
   const parts = splitDataUrl(dataUrl)
   if (!parts) throw new RefImageError("decode")
   let bitmap: ImageBitmap
@@ -100,9 +114,9 @@ export async function prepareRefImage(dataUrl: string): Promise<{ base64: string
   try {
     const { width, height } = bitmap
     if (parts.mime === "image/jpeg" || parts.mime === "image/png") {
-      const problem = refImageProblem(width, height, base64Bytes(parts.base64))
+      const problem = strict ? refImageProblem(width, height, base64Bytes(parts.base64)) : null
       if (problem) throw new RefImageError(problem, width, height)
-      return { base64: parts.base64, width, height }
+      return { base64: parts.base64, mime: parts.mime, width, height }
     }
     const canvas = document.createElement("canvas")
     canvas.width = width
@@ -111,11 +125,12 @@ export async function prepareRefImage(dataUrl: string): Promise<{ base64: string
     if (!ctx) throw new RefImageError("decode", width, height)
     ctx.drawImage(bitmap, 0, 0)
     const transparent = hasTransparency(ctx.getImageData(0, 0, width, height).data)
-    const converted = splitDataUrl(canvas.toDataURL(transparent ? "image/png" : "image/jpeg", JPEG_QUALITY))
+    const mime: RefMime = transparent ? "image/png" : "image/jpeg"
+    const converted = splitDataUrl(canvas.toDataURL(mime, JPEG_QUALITY))
     if (!converted) throw new RefImageError("decode", width, height)
-    const problem = refImageProblem(width, height, base64Bytes(converted.base64))
+    const problem = strict ? refImageProblem(width, height, base64Bytes(converted.base64)) : null
     if (problem) throw new RefImageError(problem, width, height)
-    return { base64: converted.base64, width, height }
+    return { base64: converted.base64, mime, width, height }
   } finally {
     bitmap.close()
   }

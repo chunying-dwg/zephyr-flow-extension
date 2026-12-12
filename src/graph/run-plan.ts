@@ -4,7 +4,8 @@
 //   - Agent là nơi RENDER: ghép lời nhắc từ các node Lời nhắc nối vào, rồi gọi API của hãng sở hữu model (Kling AI / Google Gemini).
 //   - node Tạo ảnh/video chỉ NHẬN kết quả: mỗi node Tạo ảnh/video mà Agent nối tới nhận một kết quả riêng (một lượt gọi API mỗi node).
 
-import { DEFAULT_AGENT_DATA, type AppEdge, type AppNode, type MediaKind, type RefImage, type Ratio } from "../types"
+import { disabledIds, isNodeDisabled } from "./disabled"
+import { DEFAULT_AGENT_DATA, type AppEdge, type AppNode, type MediaKind, type RefClip, type RefImage, type RefVideo, type Ratio } from "../types"
 
 /** Yêu cầu sinh cho MỘT node Tạo ảnh/video: định dạng của chính node đó, khung + thời lượng + lời nhắc của Agent. */
 export type RunRequest = {
@@ -17,24 +18,44 @@ export type RunRequest = {
   prompt: string
   /** Ảnh tham chiếu đã chuẩn bị (chỉ khi model của node này nhận được; xem `GenModelSpec.maxRefImages`). */
   refs?: RefImage[]
+  /** Video tham chiếu bằng URL (chỉ khi model của node này nhận được; xem `GenModelSpec.maxRefVideos`). */
+  refVideos?: RefVideo[]
+  /** Video tham chiếu gửi trực tiếp (chỉ khi model của node này nhận được theo cách đó: `GenModelSpec.refVideoVia = "inline"`). */
+  refClips?: RefClip[]
 }
 
 /** Một ảnh/video tham chiếu có nội dung nối vào cổng tham chiếu của Agent. `kind` null = bản lưu cũ không ghi loại (coi như ảnh). */
 export type RefItem = {
   /** id node nguồn (node Ảnh/Video hoặc node Tạo ảnh/video đã có kết quả). */
   node: string
-  assetId: string
+  /** Khóa trong kho `assets`; null với video tham chiếu bằng URL (không có file). */
+  assetId: string | null
+  /** URL công khai của video tham chiếu (chỉ node Ảnh/Video loại video có URL); có thì video này gửi được. */
+  url?: string
   kind: MediaKind | null
-  /** Tên file của node Ảnh/Video; rỗng với kết quả đã sinh. */
+  /** Tên file của node Ảnh/Video (với video URL: `host/đường/dẫn`); rỗng với kết quả đã sinh. */
   name: string
 }
 
-/** Tách tham chiếu theo loại, giữ thứ tự dây: ảnh đánh số `@image_1…` theo đúng thứ tự này. Video không được gửi (Kling chỉ nhận video qua URL công khai). */
-export function splitRefs(items: readonly RefItem[]): { images: RefItem[]; videos: RefItem[] } {
-  return {
-    images: items.filter((item) => item.kind !== "video"),
-    videos: items.filter((item) => item.kind === "video"),
+/**
+ * Tách tham chiếu theo loại, giữ thứ tự dây: ảnh đánh số `@image_1…`, video URL đánh số `@video_1…` theo đúng thứ tự này.
+ * `videos` = mọi video theo thứ tự dây (model gửi video trực tiếp, như Gemini Omni, dùng cả URL lẫn file); `remoteVideos` = video có URL công khai (Kling gửi được);
+ * `localVideos` = video tải từ máy hoặc kết quả đã sinh (Kling chỉ nhận video qua URL nên không gửi được).
+ */
+export function splitRefs(items: readonly RefItem[]): {
+  images: RefItem[]
+  videos: RefItem[]
+  remoteVideos: (RefItem & { url: string })[]
+  localVideos: RefItem[]
+} {
+  const videos = items.filter((item) => item.kind === "video")
+  const remoteVideos: (RefItem & { url: string })[] = []
+  const localVideos: RefItem[] = []
+  for (const item of videos) {
+    if (item.url !== undefined) remoteVideos.push({ ...item, url: item.url })
+    else localVideos.push(item)
   }
+  return { images: items.filter((item) => item.kind !== "video"), videos, remoteVideos, localVideos }
 }
 
 /** Một node Tạo ảnh/video mà Agent nối tới (khung và thời lượng là của Agent, xem `AgentPlan`). */
@@ -54,8 +75,10 @@ export type AgentPlan = {
   targets: AgentTargetNode[]
   /** Số ảnh / video tham chiếu có nội dung nối vào cổng tham chiếu (= `refItems.length`). */
   refs: number
-  /** Các tham chiếu có nội dung theo thứ tự dây, không trùng node. Chỉ ảnh được gửi đi (xem `splitRefs`). */
+  /** Các tham chiếu có nội dung theo thứ tự dây, không trùng node. Gửi được: ảnh, và video có URL (xem `splitRefs`). */
   refItems: RefItem[]
+  /** Số node đang TẮT nối với Agent này (Lời nhắc, Ảnh/Video, Tạo ảnh/video; không trùng): được coi như không có, nên không nằm trong các số liệu trên. */
+  skipped: number
 }
 
 export function planAgentRun(
@@ -72,10 +95,16 @@ export function planAgentRun(
   const targets: AgentTargetNode[] = []
   const refItems: RefItem[] = []
   const refNodes = new Set<string>()
+  // Node đang tắt nối với Agent này: bỏ qua hẳn (như không có dây), chỉ đếm để nhật ký nói rõ.
+  const skipped = new Set<string>()
 
   for (const edge of edges) {
     if (edge.source === id) {
       const target = byId.get(edge.target)
+      if (target?.type === "generate" && isNodeDisabled(target)) {
+        skipped.add(target.id)
+        continue
+      }
       if (target?.type === "generate" && !targets.some((t) => t.id === target.id)) {
         targets.push({ id: target.id, mode: target.data.mode })
       }
@@ -84,6 +113,10 @@ export function planAgentRun(
     if (edge.target !== id) continue
     const source = byId.get(edge.source)
     if (!source) continue
+    if (isNodeDisabled(source)) {
+      skipped.add(source.id)
+      continue
+    }
 
     if (edge.targetHandle === "text") {
       if (source.type !== "prompt" || promptNodes.has(source.id)) continue
@@ -93,7 +126,11 @@ export function planAgentRun(
     } else if (edge.targetHandle === "refs") {
       // Ảnh/video của node Ảnh/Video, hoặc kết quả đã sinh của node Tạo ảnh/video (chưa sinh thì chưa có gì để gửi).
       if (refNodes.has(source.id)) continue
-      if (source.type === "media" && source.data.assetId !== null) {
+      if (source.type === "media" && source.data.kind === "video" && source.data.url) {
+        // Video bằng URL công khai: không có file, chỉ có đường dẫn để Kling tự tải.
+        refNodes.add(source.id)
+        refItems.push({ node: source.id, assetId: source.data.assetId, url: source.data.url, kind: "video", name: source.data.name })
+      } else if (source.type === "media" && source.data.assetId !== null) {
         refNodes.add(source.id)
         refItems.push({ node: source.id, assetId: source.data.assetId, kind: source.data.kind, name: source.data.name })
       } else if (source.type === "generate" && source.data.result) {
@@ -112,6 +149,7 @@ export function planAgentRun(
     targets,
     refs: refItems.length,
     refItems,
+    skipped: skipped.size,
   }
 }
 
@@ -135,15 +173,20 @@ export function agentsOf(nodes: readonly AppNode[], edges: readonly AppEdge[], i
 }
 
 /**
- * Thứ tự chạy cả dự án: chỉ các node Agent (node Tạo ảnh/video nhận kết quả từ Agent nên không tự chạy); Agent nguồn luôn chạy trước
+ * Thứ tự chạy cả dự án: chỉ các node Agent đang bật (node Tạo ảnh/video nhận kết quả từ Agent nên không tự chạy); Agent nguồn luôn chạy trước
  * Agent nhận (kết quả của node Tạo ảnh/video có thể làm ảnh tham chiếu cho một Agent sau).
  * Trong cùng một lớp giữ thứ tự node của dự án. Có vòng lặp thì bỏ qua cạnh gây vòng thay vì lặp vô hạn.
  */
 export function runOrder(nodes: readonly AppNode[], edges: readonly AppEdge[]): string[] {
-  const runnable = new Set(nodes.filter((n) => n.type === "agent").map((n) => n.id))
+  // Node đang tắt coi như không có: Agent tắt không chạy, và dây chạm node tắt không tạo thứ tự (không có gì chảy qua nó).
+  const off = disabledIds(nodes)
+  const runnable = new Set(nodes.filter((n) => n.type === "agent" && !off.has(n.id)).map((n) => n.id))
   const incoming = new Map<string, string[]>()
   for (const node of nodes) incoming.set(node.id, [])
-  for (const edge of edges) incoming.get(edge.target)?.push(edge.source)
+  for (const edge of edges) {
+    if (off.has(edge.source) || off.has(edge.target)) continue
+    incoming.get(edge.target)?.push(edge.source)
+  }
 
   const order: string[] = []
   const state = new Map<string, "visiting" | "done">()

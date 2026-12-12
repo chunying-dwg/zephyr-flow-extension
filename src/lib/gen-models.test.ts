@@ -10,11 +10,13 @@ import {
   buildGenRequest,
   describeGenRequest,
   findModel,
+  maxRefVideosFor,
   mergeGen,
   modelsSupportingRatio,
   parseDuration,
   parseGenSettings,
   ratioProblem,
+  refVideoVia,
   resolveProjectGen,
   supportedRatios,
   tierValueLabel,
@@ -226,17 +228,65 @@ describe("buildGenRequest", () => {
     expect(buildGenRequest({ mode: "video", ratio: "3:4", duration: 5, prompt: "x" }, settings()).refs).toEqual([])
   })
 
-  test("ảnh tham chiếu: model chưa nối nhận ảnh (Gemini) hoặc quá số ảnh tối đa → báo trước, chưa gọi mạng", () => {
-    const ref = { id: "image_1", base64: "AAAA" }
-    expect(() =>
-      buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: [ref] }, settings({ videoModel: GEMINI_VIDEO }))
-    ).toThrow(GenInputError)
-    const eleven = Array.from({ length: 11 }, (_, i) => ({ id: `image_${i + 1}`, base64: "AAAA" }))
-    expect(() => buildGenRequest({ mode: "image", ratio: "1:1", duration: 10, prompt: "x", refs: eleven }, settings())).toThrow(
+  test("ảnh tham chiếu: quá số ảnh tối đa của model → báo trước, chưa gọi mạng (Kling 10, Nano Banana 14, Gemini Omni 6)", () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `image_${i + 1}`, base64: "AAAA", mime: "image/png" as const }))
+    expect(() => buildGenRequest({ mode: "image", ratio: "1:1", duration: 10, prompt: "x", refs: many(11) }, settings())).toThrow(
       /tối đa 10 ảnh tham chiếu/
     )
-    const ten = eleven.slice(0, 10)
-    expect(buildGenRequest({ mode: "image", ratio: "1:1", duration: 10, prompt: "x", refs: ten }, settings()).refs).toHaveLength(10)
+    expect(buildGenRequest({ mode: "image", ratio: "1:1", duration: 10, prompt: "x", refs: many(10) }, settings()).refs).toHaveLength(10)
+
+    for (const imageModel of ["gemini-nano-banana-3", "gemini-3.1-flash-image", "gemini-3-pro-image"]) {
+      const config = settings({ imageModel, imageQuality: "" })
+      expect(() => buildGenRequest({ mode: "image", ratio: "1:1", duration: 10, prompt: "x", refs: many(15) }, config)).toThrow(
+        /tối đa 14 ảnh tham chiếu/
+      )
+      expect(buildGenRequest({ mode: "image", ratio: "1:1", duration: 10, prompt: "x", refs: many(14) }, config).refs).toHaveLength(14)
+    }
+
+    const omni = settings({ videoModel: GEMINI_VIDEO })
+    expect(() => buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: many(7) }, omni)).toThrow(
+      /tối đa 6 ảnh tham chiếu/
+    )
+    expect(buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: many(6) }, omni).refs).toHaveLength(6)
+  })
+
+  test("ảnh tham chiếu của Gemini: tổng dung lượng quá 15MB → báo trước (Kling không có giới hạn tổng này)", () => {
+    // 4 triệu ký tự base64 ≈ 3MB mỗi ảnh; 6 ảnh ≈ 18MB > 15MB.
+    const big = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `image_${i + 1}`, base64: "A".repeat(4_000_000), mime: "image/jpeg" as const }))
+    const omni = settings({ videoModel: GEMINI_VIDEO })
+    expect(() => buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: big(6) }, omni)).toThrow(
+      /tổng tối đa 15MB/
+    )
+    expect(buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: big(4) }, omni).refs).toHaveLength(4)
+    expect(buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: big(6) }, settings()).refs).toHaveLength(6)
+  })
+
+  test("video tham chiếu bằng URL: đi vào `refVideos` (không vào body); describeGenRequest nêu số video, không lộ URL", () => {
+    const refVideos = [{ id: "video_1", url: "https://cdn.example.com/a.mp4?sig=BIMAT" }]
+    const built = buildGenRequest({ mode: "video", ratio: "3:4", duration: 5, prompt: "x", refVideos }, settings())
+    expect(built.refVideos).toEqual(refVideos)
+    expect(JSON.stringify(built.body)).not.toContain("BIMAT")
+    const line = describeGenRequest(built)
+    expect(line).toBe("Kling 4.0 · 3:4 · 5 giây · 1 video tham chiếu")
+    expect(line).not.toContain("BIMAT")
+    expect(buildGenRequest({ mode: "video", ratio: "3:4", duration: 5, prompt: "x" }, settings()).refVideos).toEqual([])
+  })
+
+  test("video tham chiếu bằng URL: model không nhận URL (Omni gửi trực tiếp, Kling Tạo ảnh) hoặc quá 5 video → báo trước, chưa gọi mạng", () => {
+    const one = [{ id: "video_1", url: "https://cdn.example.com/a.mp4" }]
+    expect(() =>
+      buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refVideos: one }, settings({ videoModel: GEMINI_VIDEO }))
+    ).toThrow(/Chưa nối video tham chiếu cho Gemini Omni 1.2 Flash/)
+    expect(() => buildGenRequest({ mode: "image", ratio: "1:1", duration: 10, prompt: "x", refVideos: one }, settings())).toThrow(
+      GenInputError
+    )
+    const six = Array.from({ length: 6 }, (_, i) => ({ id: `video_${i + 1}`, url: `https://cdn.example.com/${i}.mp4` }))
+    expect(() => buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refVideos: six }, settings())).toThrow(
+      /tối đa 5 video tham chiếu/
+    )
+    expect(
+      buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refVideos: six.slice(0, 5) }, settings()).refVideos
+    ).toHaveLength(5)
   })
 
   test("tỷ lệ model không hỗ trợ → báo trước (kèm danh sách hỗ trợ và model khác dùng được), chưa gọi mạng", () => {
@@ -296,5 +346,84 @@ describe("gợi ý khi tỷ lệ không được hỗ trợ", () => {
       supported: "16:9, 9:16",
       others: "Kling 4.0",
     })
+  })
+})
+
+describe("video tham chiếu gửi trực tiếp (Gemini Omni)", () => {
+  const omni = settings({ videoModel: GEMINI_VIDEO })
+  const omniSpec = findModel("video", GEMINI_VIDEO)!
+  const clip = (n: number, seconds = 2, base64 = "QUJD") => ({ id: `video_${n}`, base64, mime: "video/mp4" as const, seconds, bytes: 3 })
+
+  test("cách gửi: Kling = URL, Omni = trực tiếp, model ảnh = chưa nối", () => {
+    expect(refVideoVia(findModel("video", "kling-4.0")!)).toBe("url")
+    expect(refVideoVia(omniSpec)).toBe("inline")
+    expect(refVideoVia(findModel("image", "kling-4.0")!)).toBeNull()
+    expect(refVideoVia(findModel("image", "gemini-nano-banana-3")!)).toBeNull()
+  })
+
+  test("số video tối đa theo thời lượng video đầu ra: 3–10 giây được 3, 11–15 giây chỉ 1 (đúng tài liệu Omni)", () => {
+    for (const seconds of [3, 5, 8, 10]) expect(maxRefVideosFor(omniSpec, seconds)).toBe(3)
+    expect(maxRefVideosFor(omniSpec, 15)).toBe(1)
+    // Kling không phụ thuộc thời lượng.
+    expect(maxRefVideosFor(findModel("video", "kling-4.0")!, 30)).toBe(5)
+    // Model không nhận video thì 0.
+    expect(maxRefVideosFor(findModel("image", "kling-4.0")!, 10)).toBe(0)
+  })
+
+  test("video gửi trực tiếp đi vào `refClips` (không vào body, không vào refVideos); describeGenRequest nêu số video, không lộ dữ liệu", () => {
+    const built = buildGenRequest(
+      { mode: "video", ratio: "16:9", duration: 5, prompt: "x", refClips: [clip(1, 2, "DULIEUBIMAT")] },
+      omni
+    )
+    expect(built.refClips).toHaveLength(1)
+    expect(built.refVideos).toEqual([])
+    expect(JSON.stringify(built.body)).not.toContain("DULIEUBIMAT")
+    const line = describeGenRequest(built)
+    expect(line).toContain("1 video tham chiếu")
+    expect(line).not.toContain("DULIEUBIMAT")
+    expect(buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x" }, omni).refClips).toEqual([])
+  })
+
+  test("quá 3 video khi video đầu ra 10 giây, quá 1 video khi 15 giây → báo trước kèm thời lượng", () => {
+    const four = [1, 2, 3, 4].map((n) => clip(n))
+    expect(() => buildGenRequest({ mode: "video", ratio: "16:9", duration: 10, prompt: "x", refClips: four }, omni)).toThrow(
+      /tối đa 3 video tham chiếu khi video đầu ra dài 10 giây/
+    )
+    expect(buildGenRequest({ mode: "video", ratio: "16:9", duration: 10, prompt: "x", refClips: four.slice(0, 3) }, omni).refClips).toHaveLength(3)
+    expect(() => buildGenRequest({ mode: "video", ratio: "16:9", duration: 15, prompt: "x", refClips: four.slice(0, 2) }, omni)).toThrow(
+      /tối đa 1 video tham chiếu khi video đầu ra dài 15 giây/
+    )
+    expect(buildGenRequest({ mode: "video", ratio: "16:9", duration: 15, prompt: "x", refClips: four.slice(0, 1) }, omni).refClips).toHaveLength(1)
+  })
+
+  test("thời lượng đầu ra bị đưa về giá trị model cho phép thì số video tối đa theo giá trị đã chỉnh", () => {
+    // 30 giây không có ở Omni → mặc định 10 giây → được 3 video.
+    const three = [1, 2, 3].map((n) => clip(n))
+    expect(buildGenRequest({ mode: "video", ratio: "16:9", duration: 30, prompt: "x", refClips: three }, omni).refClips).toHaveLength(3)
+  })
+
+  test("video tham chiếu dài hơn 3 giây → báo trước (phòng khi bước chuẩn bị bị bỏ qua)", () => {
+    expect(() => buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refClips: [clip(1, 3.2)] }, omni)).toThrow(
+      /dài 3.20 giây, tối đa 3 giây/
+    )
+    expect(buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refClips: [clip(1, 3)] }, omni).refClips).toHaveLength(1)
+  })
+
+  test("dung lượng gửi trực tiếp tính chung ảnh + video: vượt 15MB → báo trước", () => {
+    const mb = (n: number) => "A".repeat(Math.ceil((n * 1024 * 1024 * 4) / 3))
+    const image = { id: "image_1", base64: mb(10), mime: "image/png" as const }
+    expect(() =>
+      buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: [image], refClips: [clip(1, 2, mb(6))] }, omni)
+    ).toThrow(/tổng tối đa 15MB/)
+    expect(
+      buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refs: [image], refClips: [clip(1, 2, mb(4))] }, omni).refClips
+    ).toHaveLength(1)
+  })
+
+  test("Kling (nhận URL) và model ảnh không nhận video gửi trực tiếp", () => {
+    expect(() => buildGenRequest({ mode: "video", ratio: "16:9", duration: 5, prompt: "x", refClips: [clip(1)] }, settings())).toThrow(
+      /Chưa nối video tham chiếu cho Kling 4.0/
+    )
+    expect(() => buildGenRequest({ mode: "image", ratio: "1:1", duration: 10, prompt: "x", refClips: [clip(1)] }, settings())).toThrow(GenInputError)
   })
 })

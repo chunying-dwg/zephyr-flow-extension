@@ -15,13 +15,17 @@ import {
 import {
   useCallback,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react"
 import { NodeContextMenu } from "./components/NodeContextMenu"
+import { PaneContextMenu } from "./components/PaneContextMenu"
 import type { Tool } from "./components/Toolbar"
-import { NODE_WIDTH, nodeWidth } from "./graph/defs"
+import { NODE_WIDTH, spotUnderPointer } from "./graph/defs"
 import { canConnect, type EdgeLike } from "./graph/rules"
 import { t, useCurrentLang, type Lang, type MsgKey } from "./i18n"
 import { scheduleDraft, bindViewport } from "./lib/draft"
@@ -43,7 +47,8 @@ type Props = {
   onNodeActivate: (node: AppNode) => void
 }
 
-type MenuState = { x: number; y: number; ids: string[] }
+// Menu trên node (áp dụng cho `ids`) hoặc menu ở vùng trống (thêm node tại `origin`, toạ độ canvas).
+type MenuState = { x: number; y: number } & ({ kind: "node"; ids: string[] } | { kind: "pane"; origin: XYPosition })
 
 const FIT_VIEW_OPTIONS = { padding: 0.2, maxZoom: 1 }
 
@@ -81,6 +86,8 @@ async function confirmBeforeDelete({ nodes }: { nodes: readonly unknown[] }): Pr
 }
 const MULTI_SELECT_KEYS = ["Shift", "Meta", "Control"]
 const SECONDARY_BUTTONS = [1, 2]
+/** Kéo nút phải quá khoảng này (px) là di chuyển canvas, không mở menu khi nhả chuột. */
+const RIGHT_DRAG_PX = 4
 
 function hasPayload(e: DragEvent): boolean {
   const types = e.dataTransfer.types
@@ -107,12 +114,21 @@ export function Canvas({ tool, initialViewport, onRunNode, onNodeActivate }: Pro
   const lang = useCurrentLang()
   const nodes = useWorkflow((s) => s.nodes)
   const edges = useWorkflow((s) => s.edges)
+  // Id các node đang tắt, dưới dạng chuỗi để chỉ tính lại dây khi tập này đổi (không phải mỗi lần kéo node).
+  const offKey = useWorkflow((s) => s.nodes.filter((n) => n.data.disabled === true).map((n) => n.id).join("|"))
   const onNodesChange = useWorkflow((s) => s.onNodesChange)
   const onEdgesChange = useWorkflow((s) => s.onEdgesChange)
   const connect = useWorkflow((s) => s.connect)
   const commit = useWorkflow((s) => s.commit)
   const addNode = useWorkflow((s) => s.addNode)
   const removeNodes = useWorkflow((s) => s.removeNodes)
+
+  // Dây chạm node tắt vẽ mờ (class `edge--off`): không còn dữ liệu chảy qua. Chỉ là cách vẽ, không đụng dữ liệu dây.
+  const shownEdges = useMemo(() => {
+    if (offKey === "") return edges
+    const off = new Set(offKey.split("|"))
+    return edges.map((e) => (off.has(e.source) || off.has(e.target) ? { ...e, className: `${e.className ?? ""} edge--off`.trim() } : e))
+  }, [edges, offKey])
 
   const [menu, setMenu] = useState<MenuState | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
@@ -150,7 +166,37 @@ export function Canvas({ tool, initialViewport, onRunNode, onNodeActivate }: Pro
     // Node nằm trong nhóm đang chọn thì menu áp dụng cho cả nhóm; không thì chọn riêng node này.
     const ids = node.selected && selectedIds.length > 1 ? selectedIds : [node.id]
     if (!node.selected) selectOnly([node.id])
-    setMenu({ x: event.clientX, y: event.clientY, ids })
+    setMenu({ kind: "node", x: event.clientX, y: event.clientY, ids })
+  }
+
+  // Chuột phải vào VÙNG TRỐNG (đúng lớp nền, không phải node / dây / nút điều khiển) → menu thêm node tại chỗ bấm.
+  // Phải bắt ở khung ngoài: kéo bằng nút phải đang là thao tác di chuyển canvas nên React Flow tự nuốt `onPaneContextMenu`.
+  const rightDown = useRef<{ x: number; y: number } | null>(null)
+
+  function handleCanvasContextMenu(event: ReactMouseEvent) {
+    if (!(event.target instanceof Element) || !event.target.classList.contains("react-flow__pane")) return
+    event.preventDefault()
+    // Nút phải vừa kéo canvas (Windows / Linux báo contextmenu lúc nhả chuột) thì đó là di chuyển, không phải mở menu.
+    const down = rightDown.current
+    rightDown.current = null
+    if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > RIGHT_DRAG_PX) return
+    setMenu({ kind: "pane", x: event.clientX, y: event.clientY, origin: screenToFlowPosition({ x: event.clientX, y: event.clientY }) })
+  }
+
+  // Chuột phải vào khung nét đứt bao quanh nhóm node đang chọn (kể cả khoảng trống giữa các node trong khung) → menu áp dụng cho cả nhóm.
+  // Không có hàm này thì trình duyệt hiện menu gốc ("Quay lại / Tải lại / In…") và không có đường nào sao chép nhóm.
+  function handleSelectionContextMenu(event: ReactMouseEvent, selected: AppNode[]) {
+    if (event.target instanceof Element && event.target.closest("textarea, input, select")) return
+    event.preventDefault()
+    const down = rightDown.current
+    rightDown.current = null
+    if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > RIGHT_DRAG_PX) return
+    if (selected.length === 0) return
+    setMenu({ kind: "node", x: event.clientX, y: event.clientY, ids: selected.map((n) => n.id) })
+  }
+
+  function handleCanvasPointerDown(event: ReactPointerEvent) {
+    rightDown.current = event.button === 2 ? { x: event.clientX, y: event.clientY } : null
   }
 
   function handleNodeClick(event: ReactMouseEvent, node: AppNode) {
@@ -171,7 +217,7 @@ export function Canvas({ tool, initialViewport, onRunNode, onNodeActivate }: Pro
     const kind = e.dataTransfer.getData(NODE_MIME)
     if (isNodeKind(kind)) {
       e.preventDefault()
-      addNode(kind, { x: origin.x - nodeWidth(kind) / 2, y: origin.y - 24 })
+      addNode(kind, spotUnderPointer(kind, origin))
       return
     }
 
@@ -205,7 +251,7 @@ export function Canvas({ tool, initialViewport, onRunNode, onNodeActivate }: Pro
       <ReactFlow
         className={`canvas canvas--${tool}`}
         nodes={nodes}
-        edges={edges}
+        edges={shownEdges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
@@ -217,7 +263,11 @@ export function Canvas({ tool, initialViewport, onRunNode, onNodeActivate }: Pro
         onBeforeDelete={confirmBeforeDelete}
         onDelete={commit}
         onNodeContextMenu={handleNodeContextMenu}
+        onSelectionContextMenu={handleSelectionContextMenu}
+        onContextMenu={handleCanvasContextMenu}
+        onPointerDownCapture={handleCanvasPointerDown}
         onNodeClick={handleNodeClick}
+        onMove={closeMenu}
         onMoveEnd={scheduleDraft}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
@@ -239,15 +289,10 @@ export function Canvas({ tool, initialViewport, onRunNode, onNodeActivate }: Pro
         <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} />
         <Controls position="bottom-right" showInteractive={false} />
       </ReactFlow>
-      {menu ? (
-        <NodeContextMenu
-          x={menu.x}
-          y={menu.y}
-          ids={menu.ids}
-          onClose={closeMenu}
-          onRun={onRunNode}
-        />
+      {menu?.kind === "node" ? (
+        <NodeContextMenu x={menu.x} y={menu.y} ids={menu.ids} onClose={closeMenu} onRun={onRunNode} />
       ) : null}
+      {menu?.kind === "pane" ? <PaneContextMenu x={menu.x} y={menu.y} origin={menu.origin} onClose={closeMenu} /> : null}
     </>
   )
 }
