@@ -1,0 +1,5 @@
+{
+  "appName": { "message": "Project editor" },
+  "appDescription": { "message": "A drag-and-drop node editor for generating images and videos." },
+  "actionTitle": { "message": "Open the project editor" }
+}

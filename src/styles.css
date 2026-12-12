@@ -1,0 +1,1859 @@
+:root {
+  /* Chế độ tối (mặc định): nền đen pha xanh. Chỉ dùng 2 màu, cùng họ xanh dương: --accent (nhấn, chọn, nút chính)
+     và --media (xanh trời, riêng cho ảnh/video). Mọi thứ còn lại là trắng/đen/xám — đừng thêm màu thứ ba.
+     Ngoại lệ duy nhất, theo yêu cầu: --danger (đỏ) cho thao tác xóa trong menu chuột phải. */
+  --bg: #05070b;
+  --panel: #0c1118;
+  --panel-2: #131b27;
+  --line: #1f2a3a;
+  --line-strong: #2f4260;
+  --text: #e8eef8;
+  --muted: #8d9bb2;
+  --accent: #4c9aff;
+  --accent-hover: #7ab4ff;
+  --accent-ink: #04122a;
+  --media: #5ccbff;
+  --danger: #ff6b6b;
+  --text-port: var(--text);
+  --btn-hover: #1a2433;
+  --solid-bg: #ffffff;
+  --solid-ink: #0f172a;
+  --solid-border: #ffffff;
+  --solid-hover: #e8eef8;
+  --dots: #161e2b;
+  --edge: #4d6a94;
+  --selection: rgb(76 154 255 / 0.08);
+  --backdrop: rgb(0 0 0 / 0.6);
+  --shadow-ink: #000;
+  --shadow-k: 1;
+  --icon: #ffffff;
+  --scheme: dark;
+  --radius: 14px;
+  color-scheme: var(--scheme);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans", sans-serif;
+}
+
+/* Chế độ sáng: chỉ đổi giá trị biến; mọi chỗ khác đã dùng var(). Chọn bằng nút trên thanh trên. */
+:root[data-theme="light"] {
+  --bg: #e4e7ec;
+  --panel: #ffffff;
+  --panel-2: #eef2f8;
+  --line: #dbe2ee;
+  --line-strong: #b9c6da;
+  --text: #0f172a;
+  --muted: #5b6b82;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-ink: #ffffff;
+  --media: #0284c7;
+  --danger: #dc2626;
+  --btn-hover: #e3eaf5;
+  --solid-bg: #ffffff;
+  --solid-ink: #0f172a;
+  --solid-border: #b9c6da;
+  --solid-hover: #eef2f8;
+  --dots: #c3cad6;
+  --edge: #8aa0c0;
+  --selection: rgb(37 99 235 / 0.08);
+  --backdrop: rgb(15 23 42 / 0.35);
+  --shadow-ink: #1e293b;
+  --shadow-k: 0.35;
+  --icon: #1e3a8a;
+  --scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ───────── Khung trang ───────── */
+
+/* Hàng 1 = vùng làm việc, hàng 2 = khung Agent (không có thì cao 0). */
+.app {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+}
+
+/* ───────── Đảo tên dự án (nổi ở đáy vùng làm việc) ───────── */
+
+/* Cùng kiểu với hai thanh công cụ (nền panel, viền, bóng, bo 14px; ô tên bên trong bo 10px như nút công cụ), chỉ rộng vừa đủ. */
+.island {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 14px 4px 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-ink) calc(45% * var(--shadow-k)), transparent);
+  transform: translateX(-50%);
+}
+
+.workflow-name {
+  width: 200px;
+  padding: 6px 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Định dạng · chất lượng của dự án: chữ nhỏ, mờ, chỉ để đọc. */
+.island-meta {
+  flex: none;
+  padding: 0 4px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.workflow-name:hover {
+  border-color: var(--line);
+}
+
+.workflow-name:focus {
+  background: var(--panel-2);
+  border-color: var(--line-strong);
+  outline: none;
+}
+
+.dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+/* Icon trong nút chữ: nhỏ hơn chữ một chút, theo màu chữ của nút. */
+.btn svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--btn-hover);
+}
+
+/* Nút trắng (vd. "Đóng"): nền trắng, chữ đậm, có viền để không chìm vào hộp thoại trắng ở chế độ sáng. */
+.btn--solid {
+  background: var(--solid-bg);
+  border-color: var(--solid-border);
+  color: var(--solid-ink);
+  font-weight: 600;
+}
+
+.btn--solid:hover:not(:disabled) {
+  background: var(--solid-hover);
+  border-color: var(--solid-border);
+}
+
+.btn--accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.btn--accent:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* ───────── Thanh công cụ trái + bảng node ───────── */
+
+.toolbar {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-ink) calc(45% * var(--shadow-k)), transparent);
+  transform: translateY(-50%);
+}
+
+.tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.tool svg:not(.icon--fit) {
+  width: 20px;
+  height: 20px;
+}
+
+/* Icon `fit`: kích thước do thuộc tính width / height của svg quyết định (bề rộng bằng nhau, xem `Icon` trong ui/icons.tsx). */
+.tool svg.icon--fit {
+  flex: none;
+}
+
+/* Chữ nhỏ ở góc nút (vd. mã ngôn ngữ VI / EN trên nút đổi ngôn ngữ). Không nhận chuột để không che nút. */
+.tool-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.tool:hover:not(:disabled) {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.tool.is-active {
+  background: var(--panel-2);
+  color: var(--accent);
+}
+
+.tool--primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.tool--primary:hover:not(:disabled),
+.tool--primary.is-active {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
+}
+
+.tool--run {
+  color: var(--accent);
+}
+
+/* Thanh dọc bên phải: nằm góc trên, không căn giữa như thanh trái (góc dưới phải là nút zoom). */
+.toolbar--right {
+  top: 16px;
+  right: 16px;
+  left: auto;
+  transform: none;
+}
+
+.toolbar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tool-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+.palette {
+  position: absolute;
+  top: 50%;
+  left: 76px;
+  z-index: 10;
+  width: 280px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow-ink) calc(55% * var(--shadow-k)), transparent);
+  transform: translateY(-50%);
+}
+
+.palette-title {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+  cursor: grab;
+}
+
+.palette-item:hover {
+  border-color: var(--line-strong);
+}
+
+.palette-item:active {
+  cursor: grabbing;
+}
+
+.palette-item svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.palette-item--media svg {
+  color: var(--media);
+}
+
+.palette-item--prompt svg {
+  color: var(--text-port);
+}
+
+.palette-item--generate svg {
+  color: var(--accent);
+}
+
+.palette-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.palette-text small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* ───────── Canvas (React Flow) ───────── */
+
+/* CSS của React Flow nằm trong @layer nên các khai báo ngoài layer ở đây luôn thắng. */
+.react-flow {
+  color-scheme: var(--scheme);
+  --xy-background-color: var(--bg);
+  --xy-background-pattern-color: var(--dots);
+  --xy-edge-stroke: var(--edge);
+  --xy-edge-stroke-width: 2;
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-connectionline-stroke: var(--accent);
+  --xy-connectionline-stroke-width: 2;
+  --xy-selection-background-color: var(--selection);
+  --xy-selection-border: 1px dashed var(--accent);
+  --xy-controls-button-background-color: var(--panel);
+  --xy-controls-button-background-color-hover: var(--panel-2);
+  --xy-controls-button-color: var(--text);
+  --xy-controls-button-border-color: var(--line);
+  --xy-attribution-background-color: transparent;
+}
+
+.canvas {
+  width: 100%;
+  height: 100%;
+}
+
+/* React Flow đặt con trỏ kéo trên ::before của pane, không phải trên pane. */
+.canvas--pan .react-flow__pane::before {
+  cursor: grab;
+}
+
+.canvas--pan .react-flow__pane.dragging::before {
+  cursor: grabbing;
+}
+
+.react-flow__connection-path {
+  stroke-dasharray: 6 4;
+}
+
+.react-flow__edge.edge--media .react-flow__edge-path {
+  stroke: var(--media);
+}
+
+.react-flow__edge.edge--text .react-flow__edge-path {
+  stroke: var(--muted);
+}
+
+.react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-ink) calc(45% * var(--shadow-k)), transparent);
+}
+
+.react-flow__attribution {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.react-flow__attribution a {
+  color: var(--muted);
+}
+
+/* ───────── Node ───────── */
+
+.node {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--shadow-ink) calc(50% * var(--shadow-k)), transparent);
+}
+
+.react-flow__node.selected .node {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 10px 28px color-mix(in srgb, var(--shadow-ink) calc(50% * var(--shadow-k)), transparent);
+}
+
+/* Tiêu đề nằm ngoài thẻ node, ngay phía trên. Đặt tuyệt đối nên không tính vào kích thước node
+   (React Flow đo thẻ node, không đo tiêu đề); vẫn nằm trong DOM của node nên kéo tiêu đề là kéo node. */
+.node-head {
+  position: absolute;
+  right: -1px;
+  bottom: 100%;
+  left: -1px;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  margin-bottom: 6px;
+  padding: 0 2px;
+  gap: 8px;
+  cursor: grab;
+}
+
+.node-head > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.node--media .node-head > svg {
+  color: var(--media);
+}
+
+.node--prompt .node-head > svg {
+  color: var(--text-port);
+}
+
+.node--generate .node-head > svg {
+  color: var(--accent);
+}
+
+.node-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Số thứ tự của node trong loại của nó (Ảnh/Video 1, Ảnh/Video 2, Lời nhắc 1…), đứng ngay sau tên, màu nhạt hơn tên. */
+.node-index {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.node-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 12px;
+}
+
+/* Tay kéo giãn chiều cao: dải vô hình nằm vắt qua mép dưới (dễ trúng chuột), thanh nhỏ ở giữa chỉ hiện
+   khi rê chuột vào node hoặc chọn node. Style mặc định của React Flow nằm trong @layer nên bị đè ở đây. */
+.node .react-flow__resize-control.node-resizer {
+  top: 100%;
+  left: 0;
+  width: 100%;
+  height: 14px;
+  background: transparent;
+  border: 0;
+  transform: translateY(-50%);
+}
+
+.node-resizer::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 4px;
+  background: var(--line-strong);
+  border-radius: 999px;
+  content: "";
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.12s;
+}
+
+.react-flow__node:hover .node-resizer::after,
+.react-flow__node.selected .node-resizer::after {
+  opacity: 1;
+}
+
+.node-resizer:hover::after {
+  background: var(--accent);
+}
+
+/* Cổng nối: nút tròn có icon, nằm giữa chiều cao node, bên trái (vào) / bên phải (ra), tách khỏi node.
+   Handle tự đo vị trí thật trong DOM để vẽ dây nên được phép xếp bằng flex thay vì định vị tuyệt đối. */
+/* Wrapper của React Flow chỉ có chiều cao cố định khi node đã bị kéo giãn; chưa kéo thì `100%` của
+   chiều cao tự động coi như `auto` và node tự co theo nội dung. */
+.node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.port-col {
+  --port-gap: 10px;
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Cổng nằm hẳn ngoài node, cách mép `--port-gap`. Khoảng này cộng bề rộng cổng là phần nhô ra
+   mà `GAP_X` trong src/graph/layout.ts phải chừa khi xếp node mới. */
+.port-col--in {
+  left: -1px;
+  transform: translate(calc(-100% - var(--port-gap)), -50%);
+}
+
+.port-col--out {
+  right: -1px;
+  transform: translate(calc(100% + var(--port-gap)), -50%);
+}
+
+.react-flow__handle.port {
+  --port: var(--media);
+  position: relative;
+  inset: auto;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: var(--panel-2);
+  border: 2px solid var(--port);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--port) 14%, transparent);
+  color: var(--icon);
+  transform: none;
+  transition:
+    background 0.12s,
+    box-shadow 0.12s,
+    color 0.12s,
+    opacity 0.12s;
+}
+
+.react-flow__handle.port svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.react-flow__handle.port--media {
+  --port: var(--media);
+}
+
+.react-flow__handle.port--text {
+  --port: var(--text-port);
+}
+
+/* Vùng bấm rộng hơn hình tròn nhìn thấy: dễ thả dây trúng cổng (vẫn nhỏ hơn khoảng cách giữa 2 cổng). */
+.react-flow__handle.port::after {
+  position: absolute;
+  inset: -6px;
+  content: "";
+}
+
+/* Tên cổng: chỉ hiện khi rê chuột hoặc khi cổng này là đích hợp lệ lúc đang kéo dây. */
+.react-flow__handle.port::before {
+  position: absolute;
+  top: 50%;
+  padding: 3px 8px;
+  background: var(--text);
+  border-radius: 6px;
+  color: var(--bg);
+  content: attr(data-label);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition: opacity 0.12s;
+}
+
+.react-flow__handle.port--in::before {
+  right: calc(100% + 10px);
+}
+
+.react-flow__handle.port--out::before {
+  left: calc(100% + 10px);
+}
+
+.react-flow__handle.port:hover,
+.react-flow__handle.port.port--valid {
+  z-index: 3;
+}
+
+.react-flow__handle.port:hover::before,
+.react-flow__handle.port.port--valid::before {
+  opacity: 1;
+}
+
+.react-flow__handle.port:hover,
+.react-flow__handle.port.port--connected {
+  background: var(--port);
+  color: var(--accent-ink);
+}
+
+.react-flow__handle.port.port--valid {
+  background: var(--port);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--port) 40%, transparent);
+  color: var(--accent-ink);
+}
+
+.react-flow__handle.port.port--dim {
+  opacity: 0.25;
+}
+
+/* ───────── Nội dung node ───────── */
+
+/* Khung mặc định 3:4 (đứng). Ảnh/video nằm gọn bên trong (không cắt, không méo), phần thừa để trống. */
+.dropzone {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 4;
+  min-height: 120px;
+  overflow: hidden;
+  background: var(--panel-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.dropzone[role="button"] {
+  cursor: pointer;
+}
+
+.dropzone[role="button"]:hover,
+.dropzone--over {
+  border-color: var(--media);
+  color: var(--text);
+}
+
+.dropzone--filled {
+  border-style: solid;
+  border-color: var(--line);
+}
+
+.dropzone-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  font-size: 12px;
+}
+
+/* Icon tải lên: nền tròn mang màu cổng ảnh/video (xanh trời), icon trắng (tối) / xanh đậm (sáng). */
+.dropzone-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: color-mix(in srgb, var(--media) 14%, transparent);
+  border-radius: 50%;
+  color: var(--icon);
+}
+
+.dropzone-icon .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.dropzone img,
+.dropzone video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Node đã kéo giãn: khung lấp đầy chỗ còn lại thay vì giữ 3:4 (chiều cao do người dùng quyết định). */
+.node--sized .dropzone {
+  flex: 1 1 0;
+  aspect-ratio: auto;
+  min-height: 0;
+}
+
+/* Chân node: nằm NGOÀI khung, ngay dưới mép dưới (đối xứng với tiêu đề ở trên): tên file ở góc trái, thời lượng (video)
+   và ngày giờ thêm ở góc phải. Đặt tuyệt đối so với `.node` nên không làm khung cao thêm. Cách mép 8px để khỏi đè lên
+   dải kéo giãn (cao 14px, vắt qua mép dưới). Chữ 8px = 2/3 cỡ 12px cũ. */
+.media-row {
+  position: absolute;
+  top: 100%;
+  right: -1px;
+  left: -1px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0 2px;
+}
+
+.media-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Góc phải của chân node: thời lượng video (nếu là video) và giờ thêm file, ngăn bằng dấu chấm giữa. */
+.media-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.media-time + .media-time::before {
+  margin-right: 6px;
+  content: "·";
+}
+
+.media-time {
+  flex: none;
+  color: var(--muted);
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.node textarea {
+  width: 100%;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-height: 90px;
+  padding: 8px 10px;
+  /* Đổi cỡ bằng tay kéo ở mép dưới của node, không dùng tay kéo riêng của ô nhập. */
+  resize: none;
+}
+
+.node--sized textarea {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.node textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  max-height: 220px;
+  overflow: hidden;
+  padding: 12px;
+  background: var(--panel-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Node đã kéo giãn: hộp bao lấy hết chỗ còn lại, khung xem trước giữ đúng tỷ lệ đã chọn và nằm gọn
+   trong đó (container query: cqw/cqh là bề rộng/chiều cao của hộp bao). */
+.node--sized .preview-box {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  place-items: center;
+  container-type: size;
+}
+
+.node--sized .preview {
+  width: min(100cqw, calc(100cqh * var(--ratio)));
+  max-height: none;
+}
+
+/* Ảnh mặc định: co theo ô (tỷ lệ nào cũng vừa), chữ nằm dưới. */
+/* Đã sinh xong: ảnh/video lấp đầy khung (giữ nguyên tỷ lệ, không cắt), nút tải nằm đè ở góc phải trên. */
+.preview--result {
+  position: relative;
+  padding: 0;
+  border-style: solid;
+}
+
+.preview--result img,
+.preview--result video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.result-download {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--text);
+}
+
+.result-download:hover {
+  background: var(--btn-hover);
+}
+
+.result-download svg {
+  width: 16px;
+  height: 16px;
+}
+
+.preview-art {
+  flex: 0 1 auto;
+  width: 58%;
+  min-height: 0;
+  max-height: 70%;
+}
+
+.art-frame {
+  fill: var(--line);
+}
+
+.art-sun {
+  fill: var(--media);
+}
+
+.art-far {
+  fill: var(--line-strong);
+}
+
+.art-near {
+  fill: var(--muted);
+  opacity: 0.7;
+}
+
+.art-badge {
+  fill: var(--accent);
+}
+
+.art-play {
+  fill: var(--accent-ink);
+  stroke: var(--accent-ink);
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+/* ───────── Gợi ý canvas trống, toast, hộp thoại ───────── */
+
+.empty-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.empty-hint strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  z-index: 50;
+  max-width: min(560px, 90vw);
+  padding: 10px 16px;
+  background: var(--text);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow-ink) calc(50% * var(--shadow-k)), transparent);
+  color: var(--bg);
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 12px);
+  transition:
+    opacity 0.18s,
+    transform 0.18s;
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.dialog {
+  width: min(680px, 92vw);
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+}
+
+/* Hộp thoại tạo dự án có hàng tỷ lệ 5 ô nên rộng hơn các hộp thoại khác. */
+.dialog--new {
+  width: min(680px, 92vw);
+}
+
+.dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.dialog-inner {
+  display: flex;
+  flex-direction: column;
+  max-height: 80vh;
+}
+
+.dialog-head,
+.dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+
+.dialog-head {
+  border-bottom: 1px solid var(--line);
+}
+
+.dialog-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-size: 15px;
+}
+
+.dialog-head h2 svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.dialog-foot {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+}
+
+.workflow-list {
+  flex: 1;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.workflow-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+}
+
+.workflow-item:hover {
+  background: var(--panel-2);
+}
+
+.workflow-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.workflow-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-info span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.workflow-empty {
+  padding: 28px 10px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ───────── Hộp thoại cài đặt API key ───────── */
+
+/* Phần thân cuộn riêng (đầu và chân hộp thoại đứng yên): hộp thoại Cài đặt API dài hơn 80vh nên nếu không, chân hộp thoại (Lưu / Hủy) bị đẩy ra ngoài tầm nhìn. */
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 16px 18px;
+  overflow-y: auto;
+}
+
+.field-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.field-row {
+  display: flex;
+  gap: 8px;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.field:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.field-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Ghi chú cần để ý (vd. model video không hỗ trợ tỷ lệ đã chọn): chữ sáng hơn + vạch xanh bên trái, không thêm màu mới. */
+.field-note--alert {
+  padding-left: 8px;
+  color: var(--text);
+  border-left: 2px solid var(--accent);
+}
+
+/* Nút dạng chữ (không viền) cho thao tác phụ như "Xem thêm" / "Thu gọn". */
+.link-btn {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.link-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.key-status {
+  padding: 2px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.key-status.is-set {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Hộp thoại Dự án mới */
+.dialog-body--form {
+  gap: 10px;
+}
+
+/* Ô nhập tên: dùng chữ thường (`.field` gốc là chữ đơn cách cho khóa API). */
+.field--text {
+  flex: none;
+  font-family: inherit;
+}
+
+.seg-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.seg-group legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.seg-item {
+  position: relative;
+}
+
+/* Radio thật được giữ lại (bàn phím, đọc màn hình) nhưng ẩn đi; viên thuốc bên cạnh là phần nhìn thấy. */
+.seg-item input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.seg-item > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.seg-item:hover > span {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.seg-item input:checked + span {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.seg-item input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.seg-item input:disabled + span {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dialog-foot--split {
+  justify-content: space-between;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ───────── Cài đặt: chọn model sinh ảnh/video ───────── */
+
+.settings-gen {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-gen-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Phần đầu tiên của hộp thoại không cần đường kẻ ngăn với phần trên (không còn phần trên). */
+.settings-gen:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Thiết lập sinh (nhà cung cấp → model → khóa): dùng chung ở thẻ Agent và hộp thoại Cài đặt, xếp dọc như nhau. */
+.gen-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-gap,
+.gen-setup-gap {
+  margin-top: 6px;
+}
+
+/* ───────── Menu chuột phải trên node ───────── */
+
+.menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 168px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow-ink) calc(55% * var(--shadow-k)), transparent);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.menu-item svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--panel-2);
+  outline: none;
+}
+
+.menu-item--run svg {
+  color: var(--accent);
+}
+
+/* Thao tác xóa: chữ và icon đỏ, hover/focus nền đỏ nhạt (vẫn kèm chữ "Xóa", không chỉ dựa vào màu). */
+.menu-item--danger,
+.menu-item--danger svg {
+  color: var(--danger);
+}
+
+.menu-item--danger:hover,
+.menu-item--danger:focus-visible {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+/* ───────── Tiến trình chạy (chip trạng thái) ───────── */
+
+/* Cùng dáng với `.key-status`. Màu theo trạng thái nhưng luôn kèm chữ, nên không chỉ dựa vào màu:
+   Đang xử lý = viền xanh + chấm quay, Hoàn thành = nền xanh, Có lỗi = viền và chữ trắng/đen đậm. */
+.run-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.run-dot {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.run-detail {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.run-detail::before {
+  margin-right: 6px;
+  content: "·";
+}
+
+.run-chip--running {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.run-chip--running .run-dot {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  border-top-color: var(--accent);
+  animation: run-spin 0.8s linear infinite;
+}
+
+.run-chip--done {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.run-chip--done .run-dot {
+  background: currentColor;
+}
+
+.run-chip--error {
+  border-color: var(--text);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.run-chip--error .run-dot {
+  background: currentColor;
+}
+
+.run-chip--partial {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.run-chip--partial .run-dot {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+@keyframes run-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-chip--running .run-dot {
+    animation: none;
+    border-color: var(--accent);
+  }
+}
+
+/* Lớp phủ "đang xử lý" của node Tạo ảnh/video và Agent: vòng quay + chữ, làm mờ nội dung bên dưới.
+   Chỉ trang trí trạng thái nên không nhận chuột (nút tải / điều khiển video bên dưới vẫn bấm được). */
+.busy {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  border-radius: inherit;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+/* Node Agent đang chạy: biểu tượng chip mờ hẳn đi để lớp phủ đọc được. */
+.agent-chip.is-busy svg {
+  opacity: 0.12;
+}
+
+/* Vành tối + một cung sáng ngắn quay vòng. */
+.busy-spin {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  margin-bottom: 4px;
+  color: var(--accent);
+  animation: run-spin 0.9s linear infinite;
+}
+
+/* Đồng hồ: đậm và sáng hơn chữ trạng thái bên dưới. */
+.busy-time {
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.busy-spin svg {
+  width: 100%;
+  height: 100%;
+}
+
+.busy-text {
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-spin {
+    animation: none;
+  }
+}
+
+/* Chip nằm cuối tiêu đề node. */
+.node-head .run-chip {
+  margin-left: auto;
+}
+
+/* ───────── Node Agent ───────── */
+
+.palette-item--agent svg {
+  color: var(--accent);
+}
+
+/* Node gọn: một biểu tượng lớn, kích thước cố định (khớp COMPACT_SIZE trong src/graph/defs.ts). */
+.node--compact {
+  height: 132px;
+}
+
+.node--compact .node-body {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.agent-chip {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--accent);
+}
+
+.agent-chip svg {
+  width: 92px;
+  height: 92px;
+  pointer-events: none;
+}
+
+/* Đầu của node gọn chỉ có chip tiến trình, căn giữa phía trên node. */
+.node-head--chip {
+  justify-content: center;
+}
+
+.node-head--chip .run-chip {
+  margin-left: 0;
+}
+
+/* Ô chọn trong thẻ (Model): chữ thường, rộng hết hàng. Bỏ mũi tên gốc của trình duyệt (dấu "v" mảnh sát mép) để vẽ
+   mũi tên đặc theo bộ icon; nó nằm đè lên ô nên phải `pointer-events: none` để bấm xuyên xuống ô chọn. */
+.field--select {
+  flex: none;
+  width: 100%;
+  padding-right: 40px;
+  appearance: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.select-wrap {
+  position: relative;
+  display: flex;
+}
+
+.select-caret {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: flex;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.select-caret svg {
+  width: 100%;
+  height: 100%;
+}
+
+.select-wrap:focus-within .select-caret {
+  color: var(--accent);
+}
+
+/* Ô nhập nhiều dòng trong thẻ (Chỉ dẫn): chữ thường như ô tên, cao theo `rows`, chỉ kéo giãn chiều dọc. */
+.field--area {
+  flex: none;
+  width: 100%;
+  font-family: inherit;
+  resize: vertical;
+}
+
+/* ───────── Thẻ Agent (nổi bên phải, mở khi bấm vào node Agent) ───────── */
+
+.agent-panel {
+  position: absolute;
+  top: 16px;
+  right: 76px;
+  bottom: 16px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow-ink) calc(55% * var(--shadow-k)), transparent);
+}
+
+.agent-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.agent-panel-head > svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+
+.agent-panel-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+}
+
+.agent-panel-close {
+  flex: none;
+}
+
+.agent-panel-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.agent-panel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.agent-settings {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.agent-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agent-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.agent-field-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.agent-field .field-note {
+  margin: 0;
+}
+
+/* Tóm tắt Agent gửi gì và tới đâu (theo các dây đang nối). */
+.agent-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Khung và thời lượng nằm cạnh nhau (hai ô chọn); thẻ hẹp thì xuống hàng, mỗi ô vẫn rộng hết hàng. */
+.agent-frame-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.agent-frame-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-frame-field .field-label {
+  margin: 0;
+}
+
+.agent-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Không co lại dưới ~200px: thân panel cuộn thay vì ép nhật ký về 0. Còn chỗ thì giãn ra lấp đầy. */
+.agent-log {
+  display: flex;
+  flex: 1 0 200px;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+
+.agent-log-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+}
+
+.agent-log-head h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.agent-log-count {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.agent-log-copied {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.agent-log-copy svg {
+  width: 16px;
+  height: 16px;
+}
+
+.agent-log-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 12px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.agent-log-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.agent-log-empty {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-family: inherit;
+}
+
+.alog + .alog {
+  margin-top: 8px;
+}
+
+.alog-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.alog-time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.alog-level {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.alog--error .alog-level {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+.alog-msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alog--warn .alog-msg,
+.alog--error .alog-msg {
+  font-weight: 600;
+}
+
+.alog-json {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tok--key {
+  color: var(--accent);
+}
+
+/* Pha chút màu chữ vào xanh trời để đủ tương phản ở chế độ sáng. */
+.tok--string {
+  color: color-mix(in srgb, var(--media) 70%, var(--text));
+}
+
+.tok--punct {
+  color: var(--muted);
+}
